@@ -40,7 +40,8 @@ Owner supplies at least three Android smartphones (A/B/C), preferably different 
    ```bash
    ./gradlew assembleDebug
    ./gradlew testDebugUnitTest lintDebug
-   adb -s "$DEVICE_A" install -r app/build/outputs/apk/debug/app-debug.apk
+   adb -s "$DEVICE_A" install --user current -r app/build/outputs/apk/debug/app-debug.apk
+   # Without --user, adb installs for every account or profile on the device.
    # Repeat for B/C after authorization, not on unselected devices.
    ```
 4. For offline test, turn on airplane mode, then manually enable Bluetooth, ensure Wi-Fi/cellular data remain off, optionally use USB debugging. No live internet relay or account.

@@ -46,7 +46,7 @@ Technical debt: `BleTransport` and the Android parts of `LabService` have no aut
 ## Owner confirmations
 
 1. Owner accepted Phase 0 and authorized Phase 1 on 2026-12-31. The product name and owned package namespace remain open.
-2. Owner confirmed A/B/C run Android 12 or later. Minimum API 31 is pinned. Exact models, versions and concurrent radio capabilities remain to be recorded during phone tests.
+2. Owner confirmed A/B/C run Android 12 or later. Minimum API 31 is pinned. Device A is a Samsung SM-T733 tablet on API 34. B/C models and concurrent radio capabilities with a peer remain to be recorded.
 3. Confirm whether initial target is internal research/debug APK only; baseline assumes yes, no store or public distribution.
 4. Confirm/review proposed HPKE + signature MVP security approach and no forward secrecy before P3 implementation; no real messages before that gate.
 5. Confirm trial participation, local rules/authorization and test locations before campus trial, and realistic delivery latency/power targets after initial measurements. No user location is required for development.
@@ -54,7 +54,8 @@ Technical debt: `BleTransport` and the Android parts of `LabService` have no aut
 7. Resolved 2026-12-31 (D22): natural-sleep runs are the primary T07 evidence and wake-lock assisted runs are supplementary.
 8. Confirm or change the proposed T07 rule that any communication failure fails a case. The test plan sets no ratio for the lock run.
 
-Phase 1 phone evidence is pending. K01 and K02 need on-device data on
+Phase 1 device evidence is partial: Device A alone started scanning, advertising
+and a GATT server together. K01 and K02 still need two-device data on
 filtered scan, indications, reconnection and both GATT roles under lock. The
 five-slot lock test uses an ordinary foreground service timer. Device sleep or
 OEM restrictions may delay callbacks and produce missed slots. Temporary BLE

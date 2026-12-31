@@ -2,12 +2,12 @@
 
 Baseline date: 2026-12-31
 Active phase: 1 — BLE foundation.
-Status: Phase 0 accepted. Phase 1 implementation, independent review, corrective changes and host verification are complete. The phone session and owner gate are pending.
+Status: Phase 0 accepted. Phase 1 implementation, independent review, corrective changes and host verification are complete. Single-device checks on Device A are recorded. Two-device tests, locked-screen tests and the owner gate are pending.
 
 | Phase | Implementation | Automated evidence | Physical evidence | Owner gate |
 |---|---|---|---|---|
 | 0 | Docs and research prepared | Repository consistency checker passed | Not applicable | Accepted 2026-12-31 |
-| 1 | Implemented and corrected after review | APK, 49 JVM tests, lint and manifest checks passed | T01–T08 physical portions not run | Pending |
+| 1 | Implemented and corrected after review | APK, 49 JVM tests, lint and manifest checks passed | [Device A only](../tests/evidence/phase-01-device-a.md); two-device and locked tests not run | Pending |
 | 2 | Not started | Not run | Not run | Pending |
 | 3 | Not started | Not run | Not run | Pending |
 | 4 | Not started | Not run | Not run | Pending |
@@ -41,6 +41,17 @@ Natural-sleep runs decide each case (D22). See the [procedure](FIELD_TEST_GUIDE.
 | T07-R locked reception | NOT RUN | Not applicable |
 | T07-E existing link | NOT RUN | NOT RUN |
 | T07-N new peer discovery | NOT RUN | NOT RUN |
+
+## Handoff — Device A single-device session
+
+- Date / agent / phase: 2026-12-31, Claude Code, Phase 1.
+- Git commit or worktree state: APK from `2753cb0` source; this record is uncommitted on `c94049c`.
+- Owner-approved scope: ADB testing on one tablet; removal of the app from its second user account.
+- Device: A, Samsung SM-T733, Android 14, API 34.
+- Results: install, launch, permissions, GATT server, scan and advertising start, foreground service, wake lock hold and release, and in-app Stop observed on A. See [the run record](../tests/evidence/phase-01-device-a.md).
+- Not run: everything needing a peer, all T07 cases, notification Stop, Bluetooth-off handling.
+- Next recommended action: add Device B and run the two-device smoke check.
+- Gate state: implementation complete and automated pass; physical evidence partial; owner acceptance pending.
 
 ## Handoff — Phase 1 corrections after review
 
