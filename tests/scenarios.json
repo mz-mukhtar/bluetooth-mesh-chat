@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "purpose": "Conceptual synthetic topology fixtures; no physical evidence or runtime implementation",
+  "scenarios": [
+    {"id":"direct-preferred","test":"T09","nodes":["A","B","C"],"links":[["A","B"],["B","C"],["A","C"]],"send":{"from":"A","to":"C","fixture":"lab-0001"},"expect":{"path":["A","C"],"linksTraversed":1,"inboxCount":1}},
+    {"id":"chain","test":"T10","nodes":["A","B","C"],"links":[["A","B"],["B","C"]],"send":{"from":"A","to":"C","fixture":"lab-0002"},"expect":{"path":["A","B","C"],"linksTraversed":2,"inboxCount":1}},
+    {"id":"store-carry-forward","test":"T12","nodes":["A","B","C"],"encounters":[{"step":1,"links":[["A","B"]]},{"step":2,"links":[]},{"step":3,"links":[["B","C"]]}],"send":{"from":"A","to":"C","fixture":"lab-0003"},"expect":{"recipientCommitAfterStep":3,"inboxCount":1,"receiptRequiresReturnPath":true}},
+    {"id":"cycle","test":"T13","nodes":["A","B","C","D"],"links":[["A","B"],["B","C"],["C","A"],["C","D"]],"send":{"from":"A","to":"D","fixture":"lab-0004"},"expect":{"inboxCount":1,"boundedTransfers":true}},
+    {"id":"partition","test":"T15","nodes":["A","B","C"],"links":[["A","B"]],"send":{"from":"A","to":"C","fixture":"lab-0005"},"expect":{"inboxCount":0,"delivered":false,"eventualExpiry":true}}
+  ]
+}

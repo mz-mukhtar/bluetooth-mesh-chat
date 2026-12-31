@@ -1,0 +1,84 @@
+# Test plan and phase gates
+
+Status: planned, no Android build or physical measurement in Phase 0. The owner approves each gate. Where test fixtures simulate behavior, label them as simulation; an emulator cannot substitute for physical radio evidence. Test results distinguish pass, fail, blocked, not run and inconclusive.
+
+## Test matrix
+
+| ID | Phase | Test / required evidence | Requirement |
+|---|---|---|---|
+| T01 | 1 | Offline mode on A/B: airplane mode + Bluetooth enabled only, Wi-Fi/data off; synthetic frame exchanged, inspect manifest no runtime internet permission. | R01 |
+| T02 | 1 | Clean clone Gradle wrapper assemble, unit/lint, debug install; dependency/version evidence. | R13 |
+| T03 | 1 | Per-device capabilities: OS/API, capability flags, scanner/advertiser, GATT client/server, simultaneous roles on A/B/C; unsupported state reported. | R13 |
+| T04 | 1 | Direct A↔B bidirectional synthetic frames with only A/B active; test ASCII, Unicode bytes, small and multi-fragment, exact bytes, no duplication. | R02 |
+| T05 | 1 | Denied/revoked permissions and Bluetooth off; clear UX, safe stop/recovery. | R14/R17 |
+| T06 | 1 | No unsupported API crashes; disconnect/reconnect, GATT resource cleanup and timeouts. | R14 |
+| T07 | 1 | User-enable FGS, lock both phones; existing data transfer and new filtered discovery/reconnect (keep one radio peer out initially then bring near); record notification, timings, model and settings. | R08 |
+| T08 | 1 | User stops mesh and relay; scan/advertise/connection cleanup; no hidden restart. | R17 |
+| T09 | 2 | A and C in range, B available; direct A→C preferred and tested with B disabled too; no unnecessary forwarding. | R02 |
+| T10 | 2 | Physical A↔B↔C, A↔C unavailable confirmed, synthetic A→C through B; observed path, B-off negative control. | R03 |
+| T11 | 2 | Fake network fallback: direct path fails mid-transfer then B path delivers; no duplicate display, true receipt later. | R02/R03/R05 |
+| T12 | 2 | Time-separated A-B then B-C encounter; B persists queued frame through disconnect, delivers later within expiry; Wi-Fi/data off. | R01/R03/R04 |
+| T13 | 2 | Simulated cyclic/dense graph; duplicate suppressions, hop count and per-peer limits, no endless traffic; exact ID collision with different digest rejected. | R05/R16 |
+| T14 | 2 | Malformed frames, lengths, unknown versions, duplicates, inconsistent fragment counts, reassembly timeout, disconnect and max frame; fuzz parser deterministically. | R05/R12 |
+| T15 | 2 | No-contact/partition and expiry; persisted queue; forward-at-limit local accept only; expired messages not revived on reboot/clock backstep. | R04/R05 |
+| T16 | 2 | Link accepted != endpoint delivered; no false UI delivery with disabled C; status labeled lab receipt until P3. | R04/R09 |
+| T17 | 2 | Storage pressure, peer/global rate caps, retry limit/reconnect churn, per-peer ledger bounds, duplicate with shorter valid path; no unbounded buffers. | R05/R12/R16 |
+| T18 | 3 | Separate identities and QR pin offline, matching fingerprint, signature/encryption roundtrip with verified contact. | R06/R07 |
+| T19 | 3 | Wrong key, self-contact, malformed QR, tampered descriptor, no implicit re-trust after change. | R07 |
+| T20 | 3 | Header/ciphertext/signature tamper, unknown sender, unsupported mode/suite, replay; fail closed. | R06/R12 |
+| T21 | 3 | Forged/wrong sender/digest/origin receipt rejected; authentic independently routed receipt marks Delivered only once. | R06/R09 |
+| T22 | 3 | Restart retains valid keys and pinned contacts; documented key loss and re-verification behavior using disposable test state. | R07 |
+| T23 | 3 | Across A/B/C encrypted chat; B can't decrypt, storage/log inspection no plaintext or keys; no plaintext fallback; protected backup/local history. | R06/R11 |
+| T24 | 3 | Authentication parser fuzz, bounded key types, signature/context vectors, nonce/library integration negatives. | R06/R12 |
+| T25 | 3 | Independent review of threats, dependency versions, licenses, secret handling; no release claim; unresolved issues documented. | R06/R12 |
+| T26 | 4 | Locked-relay chain A→B→C while B locked and existing link available. | R08 |
+| T27 | 4 | Locked B discovers a new peer (no preexisting link); test C locked too after normal unlock/relock. | R08 |
+| T28 | 4 | App switching/screen off, scan filter, Doze/battery saver/OEM policy separate cases; repeated run results. | R08 |
+| T29 | 4 | Process interruption and owner-approved resume, persistent outbox/ledger/inbox no duplicates; identity retention. | R04/R08 |
+| T30 | 4 | User Task Manager stop/force-stop, revoke permissions, Bluetooth off, reboot-before-first-unlock (if authorized); behavior visible, never circumvent user stop. | R08/R14 |
+| T31 | 4 | Restore mesh only with owner/user authorization; validate explicit stop, notification and consent state. | R14/R17 |
+| T32 | 4 | Matched baseline vs mesh battery, device thermal and CPU observations; 30min smoke plus 2h target window where practical. | R15 |
+| T33 | 4 | Reconnection time and reliability under repeated range loss; no crash, expired queue cleanup and controlled retry. | R08/R15 |
+| T34 | 5 | UI status semantics queued, sending, relaying or forwarded (not delivered), delivered, expired/failed; history stable after restart. | R09/R10 |
+| T35 | 5 | Usable contact QR, compose, relay/mesh settings, nearby permissions and stop actions; consent visible. | R10/R17 |
+| T36 | 5 | Empty states, offline indicator, accessible labels/touch targets, dynamic text, dark/light theme; no proprietary UI copy. | R10 |
+| T37 | 5 | Lock notification redaction, no cloud sync, delete local data only confirmed; privacy/settings explanations. | R10/R11 |
+| T38 | 5 | No regression in direct, multi-hop, security and background gates; no unapproved features. | R01–R14 |
+| T39 | 6 | Pure deterministic simulator supports different graphs, peer churn, delay/loss, direct-only baseline, bounded flooding; reproducible seeds/config. | R13/R15/R16 |
+| T40 | 6 | 3/10/25/50/100 simulated nodes (not radio proof), multiple traffic rates and partition scenarios; report memory/queue/transmission overhead. | R15/R16 |
+| T41 | 6 | Local diagnostics correlate actual link events, observed hops and failures; distinguish inferred topology; latency measurement clock basis. | R15 |
+| T42 | 6 | Export sanitized metrics with owner consent, no payload/raw IDs/MAC/location; capped logs. | R11 |
+| T43 | 6 | Regressions and stress with configurable bounds and invalid inputs. | R12/R16 |
+| T44 | 7 | Controlled campus locations, physical measured direct and multi-hop availability, negative relay-off control. | R15/R16 |
+| T45 | 7 | Stationary and mobile volunteers, true disconnected-time store/carry/forward, different building/obstacle cases. | R03/R15 |
+| T46 | 7 | Trial delivery rates, p50/p95 latency, hop distributions, queue/drop metrics, battery overhead with actual N and duration. | R15/R16 |
+| T47 | 7 | Consent, privacy-safe evidence, anonymized summary, limitations and next recommendations; no extrapolated guarantee. | R11/R15/R20 |
+
+Phase 8 requires a dedicated, owner-approved test plan/ADR (hardware compatibility, wire fixtures, role capability, power, privacy, regression). No automatic implementation.
+
+## Initial acceptance and experimental thresholds
+
+Provisional lab targets for reproducibility, not guarantees. Owner may tune only with recorded evidence or ADR:
+- Direct baseline: 20 unique synthetic frames each direction, at least 19/20 acknowledged at destination within 15s in stable controlled near-range (repeat with fragmentation; note size and timeout). 0 incorrect/duplicate deliveries. Record all failures.
+- Forced relay: 20 unique sends A→C and 20 C→A, >=19/20 within 30s in stable two-link setup after discovery; 0 unexpected direct paths, 0 duplicate delivered messages. If rate/latency fails, keep phase blocked or explicitly owner-approved with documented limitation.
+- Delayed path: 10 messages queued, establish later encounter within lifetime; 10/10 eventually committed and endpoint-confirmed in controlled case; record waiting and active transfer delay separately. Negative B-off control must not mark delivered.
+- Lock smoke P1: existing link and new peer discovery during 10–15 min locked condition; record evidence for each device/role, at least 5 synthetic transfers per case. A single failed required condition blocks broad background claim.
+- P4: repeat screen-off/locked cases for each device and role at least three times, with 30min smoke and target 2h window where practical. Measure percentile delays, failures and power; report supported/unsupported conditions. If time window shorter, mark test incomplete.
+- Security: 100% negative test rejection, no plaintext/key leaks observed at relay, exact duplicate idempotence, no delivery on forged/invalid receipt. This is not a formal audit.
+- Campus: descriptive measurements rather than invented targets; after pilot, owner sets realistic service goals. Never round a tiny sample into generalized reliability.
+
+## Metrics and formulas
+
+Use unique immutable test message IDs, anonymous session aliases and bounded logs.
+- Delivery rate = unique authenticated endpoint-received messages / unique send attempts (including undelivered by deadline). Report numerator, denominator and timeout window. In P1/2 label synthetic endpoint results, not crypto verification.
+- End-to-end latency = sender enqueue to validated recipient receipt at sender using sender monotonic clock (includes ACK return); optionally destination reception latency with independently calibrated clocks and explicit skew/error. Label separately; no cross-device monotonic subtraction.
+- Hop count = links traversed on observed successful route; direct 1, A-B-C 2. Log actual path on instrumented test nodes, not assumed from count alone; report missing evidence.
+- Link RSSI = samples in dBm by device/location context; not a distance conversion. Physical distances measured separately with consent.
+- Control/forwarding overhead = link frames, fragments/bytes, duplicates, retransmissions per unique delivered message. These are application-level proxies, not measured physical airtime unless a suitable separate instrument is used.
+- Availability/reconnect = time from eligible encounter to peer READY; distinguish discovery and connect time, and disconnected-duration wait.
+- Battery = percent/charge counters or power tooling for matched baseline and mesh runs; report device, brightness, radios, duration, workloads, temperature if available and limitations. Raw percentages are coarse.
+- Report p50/p95 only when dataset/sample count known; for small samples include individual values. Record attempts, drops, queue depths and reasons.
+
+## Evidence rules
+
+Use tests/evidence/TEMPLATE.md and FIELD_TEST_GUIDE.md. Commit sanitized summaries, fixture seeds, aggregate CSV only. No raw Bluetooth packet with personal messages, serial numbers, full keys, private logs or actual participant names. Missing evidence stays NOT RUN or BLOCKED. Every claimed gate must list exact test IDs and owner acceptance. Unit tests prove logic, not physical radio behavior.

@@ -1,0 +1,1 @@
+run_id,test_id,environment,device_alias,fixture_id,event,event_time_local_monotonic_ms,wall_time_utc_optional,hop_count,link_role,rssi_dbm,queue_depth,app_bytes,fragment_count,reason,screen_state,power_mode

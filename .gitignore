@@ -1,0 +1,25 @@
+# Android/Gradle
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties
+# IDE and local caches
+.idea/
+*.iml
+.vscode/
+__pycache__/
+*.pyc
+.DS_Store
+# Local secrets and sensitive diagnostics
+.env
+.env.*
+!.env.example
+*.log
+*.hprof
+**/private-evidence/
+**/raw-captures/
+# Keep Gradle wrapper JAR once generated; do not ignore it.

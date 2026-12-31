@@ -1,0 +1,80 @@
+# Architecture baseline
+
+Status: proposed design; not runtime implementation. Goals R01–R20; decisions D01–D16.
+
+## Component model
+
+```text
+┌────────────────────────── Android phone ──────────────────────────┐
+│ Compose screens / ViewModels                                     │
+│   contacts, conversations, message state, settings, diagnostics   │
+│           │                                                      │
+│ App use cases ──── Local repositories (Room; transaction boundary) │
+│   │                             │                                │
+│   ├── Identity/Crypto port ── key store + endpoint-only plaintext │
+│   │                             │                                │
+│   └── Mesh core (pure Kotlin/JVM)                                 │
+│       envelope codec → validation → routing/receipt policy        │
+│       queue/ledger interfaces, peer scheduler, event interface    │
+│                         │                                        │
+│                 Transport port                                   │
+│                         │                                        │
+│ Android BLE adapter (scan/advertise + GATT client/server)          │
+│ Mesh foreground service owns radio lifecycle and coroutines       │
+└───────────────────────────┬───────────────────────────────────────┘
+                            │ BLE only
+                       Neighbor phone
+```
+
+The app is the only user-facing UI; a relay does not open chat screens to process envelopes. Runtime no socket/internet dependencies. The same application build can send, receive or relay.
+
+## Repo/module targets (Phase 1+)
+
+- `app/`: Compose, lifecycle, app state and Android permissions; Android service orchestrates lifecycle. Room persistence concrete implementation; can extract later.
+- `mesh-core/` (Kotlin/JVM): transport interface, typed protocol codec, router, clocks, storage ports, event types; testable without Android framework. Phase 1 starts with interfaces and direct transport tests, Phase 2 adds forwarding.
+- `transport-ble/` (Android library or package initially): Bluetooth adapter, scanner, advertiser, server/client, fragmentation/operation queue, connection scheduler. May be a package in app if simpler; document physical module choice before implementation.
+- `crypto/` (optional package or module in P3): library-backed secure envelope API; no pure-core crypto implementation. Test fakes never built into real-message release paths.
+- `tests/`: field evidence, scenarios, fixtures; code tests beside modules. `scripts/`: local tooling. No network service.
+
+## Core interfaces (conceptual, implement idiomatically)
+
+```text
+Transport.start/stop(), events: PeerSeen/PeerReady/PeerLost/FrameReceived/Error
+Transport.send(peerHandle, bytes): link result (not endpoint delivery)
+EnvelopeCodec.encode/decode bounded canonical frame
+PeerDirectory.lookupReady(destinationId), bounded neighbor snapshot
+QueueStore.enqueue/claim/markLinkAccepted/expire, persisted atomically
+SeenLedger.insertIfAbsent(messageId, digest), perPeerTransferLedger
+Router.onEnvelope(), onPeerReady(), onReceipt(), onTick()
+CryptoProvider.encryptAndSign()/verifyAndDecrypt(), contact keys (P3)
+Clock, RandomSource (test deterministic; production secure randomness for IDs/crypto)
+DiagnosticSink(event without payload/key)
+```
+
+Do not bind routing identity to Bluetooth MAC or friendly nickname; advertisements can rotate identifiers, and names aren't unique. Neighbor handle is transient link-local state, separately mapped to claimed app peer ID at HELLO. In P3 a pinned contact identity or validated envelope signature has cryptographic meaning; an unauthenticated HELLO must never establish contact trust.
+
+## Flow
+
+1. User opens app, grants Nearby permissions, enables mesh; service starts visible while permitted. Radio advertises a fixed application service UUID and runs filtered scanning. Profile capability checks guide user if unsupported.
+2. Neighbor encounter: bounded scheduler establishes one useful GATT connection, discovers service, sets notifications/indications, negotiates frame parameters, exchanges HELLO and limited inventory. Simultaneous connection races resolve after HELLO; don't use permanent MAC identity. Back off on failure.
+3. Sender creates random message ID, binds destination and immutable headers; in P3 encrypts and signs using verified contact keys. Persist outbox before attempting transmission.
+4. If recipient is a ready neighbor, schedule direct transfer first. If not ready, or transfer/receipt times out within limits, choose eligible relays with forwarding budget. If none, keep in outbox.
+5. Receiver of a complete valid envelope persists before acknowledging link acceptance. If destination is self, validate/decrypt once and persist inbox + generate receipt atomically; if another identity and relay enabled, store opaque envelope with hop count and expiry. Duplicates don't create duplicate UI entries.
+6. On future contact, relay exchanges inventory and resends only eligible envelopes, respecting cap, remaining lifetime/hops and ledger. A receipt is separately routed to sender, verified against destination and original ID. Delivery is not inferred from relay ACK.
+7. On service stop, release GATT, scans, advertising, coroutines; persist state. After user-driven restart, rehydrate unexpired queues and recent seen ledger. Bluetooth disabled, permission revoke, user stop, and reboot do not silently bypass OS restrictions.
+
+## Android details
+
+- BLE peripheral/connectable advertiser + GATT server; central + GATT client. BLE roles do not map to app sender/receiver (either direction can transfer on a link).
+- One custom primary service with a write-with-response RX characteristic and indication/notification TX characteristic plus CCCD. Client may send to server by write; server uses indication/notification to client. Prefer indicated/acknowledged transport initially; still require application link commit ACK after durable complete-frame handling.
+- Use filtered scanning against service UUID in actual transmitted data; advertise minimal anonymous data (no recipient/message text/long-lived IDs). Disclose if persistent UUID reveals app participation.
+- Client/server callbacks serialize operations; safe cancellation and timeouts; use actual negotiated ATT MTU; close every GATT object; check SDK-specific API signatures and permissions.
+- Use a user-started appropriate foreground service with visible status, Stop action, and runtime permissions. No hidden service or periodic scan wakeup workaround. Confirm current FGS declaration rules and notification permission UX. No reliance on companion device pairing for all strangers.
+- Normal first-unlock required; device-protected storage/direct boot is not initial scope. If process dies, resume only when allowed/user-driven; saved queue survives.
+- Database integrity: primary key messageId; store immutable digest to detect conflicting reuse; enqueue atomic; distinct outbox/relay/inbox tables; persisted seen and per-neighbor ledger; indexed expiry; cleanup. Avoid destructive migrations; write tests.
+
+## Diagnostics and scalability
+
+Each log event has local monotonic timestamp for durations, optional wall time for cross-device analysis, randomized test-session node alias, event kind, message-ID hash/fixture correlation, link role, RSSI if measured, hop count, queue depth, reason. No body, private key, full contact key, MAC, raw payload or GPS. Exact traces only opt-in debug lab, not permanently in envelope or global analytics. Correlate multiple devices' logs to infer observed paths; never hallucinate topology or routes beyond evidence.
+
+Start with max 4 simultaneous peers, 256 cached relay envelopes or 1 MiB, bounded batches; tune after load and radio evidence. CPU/battery tradeoffs measured. A powered stationary phone may run the same opted-in app as a relay; no special hardware for MVP. No exact indoor/outdoor range or campus coverage promise.

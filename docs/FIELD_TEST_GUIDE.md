@@ -1,0 +1,50 @@
+# Reproducible physical field testing
+
+Purpose: prove direct delivery, relay path, and time-separated paths on real phones without needing internet. For Phase 1–2 use synthetic text/bytes (e.g., fixture-0001). After security acceptance, use controlled test-only encrypted content; don't use personal conversations. Obtain consent from owners of all devices.
+
+## Preparation
+
+- Label phones A, B, C and use randomized test aliases; record model, OS/API, app version/commit, service mode, permission states, Bluetooth capability flags, power mode and screen state. Never record IMEI, real device serial/MAC in shared evidence.
+- Start tests with sufficient power and comparable radio conditions. Turn airplane mode on, manually enable Bluetooth, verify Wi-Fi/mobile data off; note any USB debugging. Ensure app opt-in mesh active with foreground notification. Clear test queues using only a safe test reset with explicit authorization (never delete owner data).
+- Record config caps, fixture payload byte lengths, run ID/time, observer notes, and current local clock skew. Keep separate sender and receiver logs; aggregate redacted events by fixture ID.
+- If testing static paths, leave positions fixed and record measured distances/obstacles. Do not infer direct absence solely from distance or walls. Use repeated filtered discovery and actual link attempts/status. Physical isolation or distance is preferable; a test-only blocked link in a simulator is useful but not RF proof.
+
+## Scenario A: direct communication — A↔C
+
+1. With A and C nearby, leave B powered off or mesh disabled for first run. Confirm direct neighbor READY on A and C.
+2. Send numbered fixture messages from A to C and reverse; verify C receives once and authentic confirmation returns once (P3+). In P1/2 use lab acknowledgement only.
+3. Enable B nearby, repeat; direct link still chosen and no unnecessary relay transport if destination direct is ready. Log link and queue events. If direct unavailable, fallback test separately.
+
+Expected: direct hop count 1, no B required. This is normal user behavior, not an optional extra.
+
+## Scenario B: forced relay — A→B→C
+
+```text
+A  <BLE link>  B  <BLE link>  C
+A  - - - direct link must be unavailable - - - C
+```
+
+1. Place A and C out of actual mutual connectivity while B can reach both. Start with B disabled and confirm a direct message remains queued/unconfirmed over the test observation interval. Record repeated controlled scan/link observations on both A and C, confirming no successful direct connection; ambient BLE conditions can change.
+2. Enable B, verify A-B and B-C links via diagnostic events; send 20 unique fixture messages each direction at documented intervals. The actual observed path must include B; direct arrival invalidates that forced-relay trial. Inspect queue persistence and hop count = 2.
+3. Disable B again, send distinct message; no false delivery. Re-enable B if authorized and verify pending message can be delivered before expiry. Avoid reusing message IDs.
+4. If A and C unexpectedly connect directly despite isolation, report inconclusive and adjust location/spacing; do not mark failed isolation as relay proof. No radio jamming or interfering with other users.
+
+## Scenario C: sequential store/carry/forward
+
+1. Start with only A and B available to each other, C mesh inactive/out of range. Send synthetic message addressed to C. Observe B store/commit, A remains queued/forwarded but not delivered.
+2. Move B away from A and then bring B near C; confirm A cannot reach C. B's persisted unexpired envelope transfers to C.
+3. Allow reverse encounters for receipt to reach A; measure delivery arrival separately from return receipt delay. Verify exactly one inbox entry, no extra forwarding after origin confirmation where possible.
+4. Repeat with deliberate app interruption on B and user-approved resume, and separately with short lab TTL expiration. Expired items should not deliver.
+
+## Scenario D: locked-screen and background
+
+- Existing link and **new discovery** cases are distinct. Keep B locked, send through existing connection; then move previously-unseen C into range while locked B scan/advertises. Repeat roles, including receiver locked, app switched, and battery saver/Doze as separate conditions. For Phase 1 two devices test early.
+- Keep service notification present unless user explicitly stops it. Record timestamps, service exits, lock states, peer readiness, queue behavior. Test normally without battery exemption first; if an OEM requires a user-approved setting, document before/after side-by-side instead of treating it as universal.
+- In test-specific user-stop/force-stop (explicitly authorized), observe app stopping and no hidden return. Unlock/open app manually if needed to resume legitimate operation. Restore test device settings.
+- Collect matched battery baseline (same device, duration, static power state and screen/radio workload) vs relay enabled with same traffic. Use appropriate Android tooling; don't claim accuracy from percentages alone. Monitor heat.
+
+## Campus trial (Phase 7 only)
+
+Conduct only with owner authorization and consenting volunteers. No personal data, location tracking or public chat. Use predefined stationary outdoor, corridor, building obstruction, and mobile encounter scenarios with increasing participant counts where available; note topology and direct link verification. Keep traffic controlled; stop on device overheating, battery concern or user request. Record trial IDs and number of actual participating devices (not total students on campus). No emergency/safety guarantee. Compare direct-only and mesh under equivalent conditions, use anonymized aggregate results. Optional powered stationary phone is normal opt-in node, not required infrastructure.
+
+See TEST_PLAN.md for metrics and provisional thresholds; use ../tests/evidence/TEMPLATE.md and METRICS_TEMPLATE.csv. Do not commit real serials, MACs, coordinates or private logs.

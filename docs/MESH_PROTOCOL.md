@@ -1,0 +1,105 @@
+# Mesh protocol — v0 design contract
+
+Status: proposed pre-implementation contract. Not a standards-compliant Bluetooth Mesh or BPv7 protocol. Phase 1 freezes GATT and framing details after device checks; Phase 2 freezes routing schema, Phase 3 freezes secure envelope bytes and crypto context after independent review. Maintain a versioned spec and fixtures when changing format.
+
+## Goals and responsibilities
+
+- BLE advertisements advertise discovery, never full messages.
+- Bidirectional connected GATT carries logical frames. Either phone can send/receive on any established link.
+- Core decides direct-first delivery, queueing and relaying independent of transport.
+- Security envelope is immutable after creation; per-hop metadata separate. No keys or plaintext at relays.
+- Store/carry/forward with finite resources, no central server, no promise of reachable destination.
+- Protocol mode is explicitly LAB_V0 for synthetic fixture transfer P1–P2, SECURE_V1 from P3. Incompatible modes never silently downgrade. Secure builds reject insecure application messages.
+
+## Service and framing proposal
+
+Reserve v0 custom 128-bit UUIDs for internal prototype (random project-specific values, not registered SIG assignments):
+- Service: 95143e76-185e-4f61-8788-29cabbdf329a
+- RX (write with response): 95143e77-185e-4f61-8788-29cabbdf329a
+- TX (indicate; notify fallback only with explicit application ACK): 95143e78-185e-4f61-8788-29cabbdf329a
+- Standard CCCD descriptor for TX.
+
+Phase 1 must verify advertisement filter actually matches, characteristic properties/security, and real devices' ability to discover and transfer. No permanent device identity in advertising. Link-local handles ephemeral. Avoid simultaneous duplicate connections with randomized connect backoff and a deterministic post-HELLO rule: for two ready links to same app peer, keep connection initiated by lexicographically smaller peer ID if both exist, otherwise keep current one. Reject self-links; close duplicate safely. Peer ID claims only routing hints, not trust.
+
+Suggested frame chunk header (draft, binary big-endian, bounded):
+- version u8, flags u8 (reserved bits zero), transferId u32 (unique per active link/direction), fragmentIndex u16 (zero-based), fragmentCount u16. Total 10 bytes.
+- Capacity = observed characteristic-value limit minus 10-byte header, using negotiated MTU and operation overhead. For common writes/indications this is at most ATT_MTU minus 3; verify on both roles; default MTU 23 yields at most 10 payload bytes with this header. Never request a particular MTU and assume it succeeded.
+- Use sequential fragments for first implementation, allowing exact duplicate retransmission; receiver rejects conflicting duplicates, invalid index/count, changed metadata or total beyond cap. Bound number of concurrent reassemblies per peer and time out partial state. Reset on disconnect. Reject if capacity unusable. If MTU changes mid-frame, restart transfer with new link-local ID.
+- Logical frame = version u8, frameType u8, length u16 + exact payload. Fixed byte order; unknown version/type or trailing bytes rejected; arithmetic checked. A P1 frame of <=4096 bytes total may take hundreds of small fragments; measure and adjust defaults via ADR, never allocate from untrusted lengths.
+- Suggested frame types: HELLO(1), INVENTORY(2), REQUEST(3), ENVELOPE(4), LINK_ACCEPTED(5), ERROR(6), LAB_PAYLOAD(7). Secure receipt is an encrypted ENVELOPE kind, not LINK_ACCEPTED. P1 uses HELLO, LAB_PAYLOAD, LINK_ACCEPTED and ERROR. P2 adds inventory/requests and envelopes in lab mode. Add file of normative field sizes and byte fixtures once codec implementation starts.
+- HELLO carries protocol/mode, transient peer ID hint (P1), max frame and role capabilities, no key trust assertions. P3 peer routing ID derived from verified public identity descriptor; map volatile link to claimed peer ID, not MAC.
+- Inventory lists exact message IDs in capped pages, not content; omit anything not eligible by expiry/hops or already transferred. Request only missing eligible ones. Inventory is untrusted and opportunistic; failure reverts to bounded direct push. Only send to opted-in peers.
+
+## Logical envelope
+
+P2/3 draft, not final serialization. Canonical bytes must be specified before interoperable secure use. Fixed sizes constrain inputs; byte lengths validated before allocation. For P3 use deterministic canonical immutable header encoding (fixed-order binary with domain separator) and explicit ciphertext/signature lengths. Do not sign platform-dependent JSON. Signature/context bind all immutable fields; relays only update outer hop count/age.
+
+| Immutable origin fields | Meaning |
+|---|---|
+| Protocol version, kind, crypto suite | Known schema; kind text or endpoint receipt; separate lab mode. |
+| messageId (16 random bytes) | CSPRNG for unique messages; unchanged on retry. |
+| originId, destinationId (32 bytes each proposed) | Hash of canonical identity descriptor; clear routing hints expose metadata. |
+| createdAt UTC epoch ms, lifetimeMs | Lifetime bounded; clock skew handled; local age cap. |
+| maxLinks (u8) | Immutable origin budget; cap at configured max. |
+| payload/ciphertext, signature | P3 opaque ciphertext for destination; signature over immutable header and exact ciphertext. No user plaintext in P2. |
+| lengths | Explicit canonical length fields; reject overflow, unsupported formats and malformed encoding. |
+
+Hop header (separate, untrusted): linksTraversed (initial 0, increment on each actual outgoing link; direct delivered at 1, A-B-C at 2), estimatedAgeMs (monotonic residence added at each honest relay). Recipient may accept at count == maxLinks but never forwards beyond. Each forwarding node caps received budget, rejects invalid/decreasing-on-same-path metadata where detectable, and applies its own strict resource/expiry limits. A malicious relay can lie about mutable hop/age; local bounds prevent unbounded resource use but global adversary-proof hop integrity is not claimed. No path identities in default packet; debug paths assembled from opt-in local events.
+
+### Lifetime
+
+Clamp incoming lifetime to configured maximum; reject nonsensical/future timestamps beyond allowed skew (proposed 5 min). Compute effective age conservatively from nonnegative wall-clock delta (within tolerance), propagated age and local monotonic residence, never extend local retained deadline on duplicate or reboot. Persist original arrival wall time/deadline; if clock moves backward or can't be trusted, expire conservatively and log reason. Sender retry must keep same immutable envelope ID and lifetime. Receipt is its own bounded envelope with its own ID and expiry. On endpoint receipt validity, preserve deduplication for the original message and stop local origin retry; other relays age out their copies because delivery termination is not globally guaranteed. Do not use UTC deltas for single-device latency; use monotonic clock.
+
+## Forwarding algorithm (pseudocode)
+
+```text
+on origin(message):
+  create immutable envelope, hop=0
+  persist outbox + immutable digest and seen record atomically
+  schedule eligible delivery
+
+on complete_frame(fromPeer, envelope):
+  parse and apply size/version/kind/budget/deadline/resource checks
+  if id is known with a different immutable digest: reject conflict
+  if already persisted/processed: acknowledge only appropriate existing commit; no second UI item
+      optionally update stored best lower hop count if valid, never extend expiry
+      do not reset same-peer ledger or retry budget
+  else if self is destination:
+      verify sender/decrypt (P3), reject unknown or unverified sender per contact policy
+      persist inbox/seen + enqueue authenticated receipt in transaction
+      return link commit ACK (not end-to-end receipt)
+  else if relay is disabled or hop budget exhausted: reject relay storage
+  else:
+      persist opaque envelope + seen/queue/ledger under caps
+      link commit ACK after transaction
+      schedule forwarding to eligible neighbors
+
+schedule(envelope):
+  if expired: mark expired, cleanup; return
+  if receipt confirmed local outbox: stop origin retries; return
+  if direct destination READY and eligible: prioritize that link
+  else select limited eligible relay neighbors (not previous link unless recovery justified)
+  skip peers with successful durable link acceptance for this id
+  use per-message/per-peer retry counts + encounter-based backoff
+  send with incremented hop; wait for link commit ACK (bounded timeout)
+  on timeout/failure: record reason; retry only within caps
+  on no candidate: keep for future neighbor encounter until expiry
+```
+
+Direct priority never artificially prevents indirect delivery. A GATT write completion means frame transport operation success, not destination receipt. Do not mark a message delivered on LINK_ACCEPTED, on presence, or after sending to a relay. A peer can drop stored copies; delivery is confirmed only by endpoint receipt. Received receipts verify sender is original destination, match original message ID + digest/origin/destination, and are encrypted/signed P3. No ACK-of-ACK loops (receipt envelopes get link ACK, never endpoint receipt).
+
+## Limits and experiment defaults
+
+Config in one place; owner and tests record any changed values. Provisional caps, not measured platform capacities:
+- UTF-8 text <=1024 bytes, encoded envelope <=4096 bytes, entire logical frame <=4096 bytes (envelope + framing total must fit; cap encoded envelope further by 4-byte frame header); fragment count max 512, reassembly cap 4096 bytes and 2 active assemblies per peer, 60s partial timeout. Validate capacity/count against limits before transfer; no silent truncation.
+- maxLinks=6 (direct=1; five intermediate relays maximum), lifetime=24h, min valid lifetime <= max; use shorter test lifetime via test configuration; future tolerance 5 minutes.
+- active ready neighbors <=4, connection attempts <=1 per local scheduler initially; per encounter inventory batch <=32 IDs; new peer backoff 2–30s with jitter; operation/transfer timeout configurable (30s initial, measure conservative low-MTU cases); direct attempt timeout before relays.
+- 3 attempts per envelope per peer per encounter, 8 total attempts per envelope/peer within its lifetime, cap distinct eligible peers per envelope to 16 per node initially. No reset by rapid reconnect; cooldown 30s growing to 5min. Prefer proven success before adding concurrency.
+- Relay store: min(256 envelopes, 1 MiB), outbox 256 or 1 MiB (notify sender if full), seen ledger 4096 live/tombstone IDs; bound per-peer ledger entries by these caps and max distinct peers. Keep seen records through effective expiry plus 5min replay grace; reject new IDs when capacity would otherwise evict live replay records. Evict expired first; avoid evicting sender/outbox unexpired data silently. If relay store pressure forces rejection, send reason and never false ACK.
+- Token bucket per peer: start 12 new envelopes/min burst 6; global 60/min burst 20; bound bytes and link admission by separate caps; hostile peers can rotate IDs, so global caps matter. No reliance on auth for DoS prevention.
+
+The numerical defaults are starting hypotheses. Add config tests and simulator experiments for saturated graphs, not hard-coded magic constants throughout code.
+
+## Required protocol tests
+
+Round trip, minimum/maximum, truncated/oversized/unknown frames, invalid fragments, reassembly timeout/disconnect, duplicate ID and collision, cyclic graph, no-link and delayed path, hop cutoff, expiration/clock adjustment, receipt verification, exactly-once inbox effect, queue limits, retry budgets, direct preference and failure fallback. Use deterministic fixtures and clocks. Record schema and hex fixtures without real data as implementation advances.
