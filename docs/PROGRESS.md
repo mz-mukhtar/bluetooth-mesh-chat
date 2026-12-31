@@ -42,6 +42,14 @@ Natural-sleep runs decide each case (D22). See the [procedure](FIELD_TEST_GUIDE.
 | T07-E existing link | NOT RUN | NOT RUN |
 | T07-N new peer discovery | NOT RUN | NOT RUN |
 
+## Handoff — two-device smoke test
+
+- Date / agent / phase: 2027-01-01, Claude Code, Phase 1.
+- Devices: A SM-T733 (API 34), B SM-S938B (API 37).
+- Results: discovery and small transfers work both ways. 1 KiB from the central fails (0/4), and H1, H2 and M2 are confirmed. See [the smoke run](../tests/evidence/phase-01-smoke-two-device.md).
+- Not run: offline radios, notification Stop, Bluetooth off, out of range, all T07 cases.
+- Next: correct the four defects, then repeat the smoke test.
+
 ## Handoff — Device A single-device session
 
 - Date / agent / phase: 2026-12-31, Claude Code, Phase 1.
