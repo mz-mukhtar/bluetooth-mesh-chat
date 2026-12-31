@@ -39,6 +39,22 @@ class LabLink(
     private val received: (LabFixture) -> Unit,
     private val accepted: (number: Int, elapsedMs: Long) -> Unit,
 ) {
+    private var profile = Profile.FIXTURE
+    private var onMesh: ((ByteArray) -> Unit)? = null
+    private val meshQueue = ArrayDeque<LabFrame.Mesh>()
+
+    fun configureMesh(mode: Profile, receive: (ByteArray) -> Unit) {
+        check(mode != Profile.FIXTURE && transferId == 0)
+        profile = mode
+        onMesh = receive
+    }
+
+    fun queueMesh(data: ByteArray): Boolean {
+        if (!ready || onMesh == null || meshQueue.size >= 8 || data.size !in 2..2304) return false
+        meshQueue.addLast(LabFrame.Mesh(data.copyOf()))
+        return true
+    }
+
     private class Outgoing(val packets: List<ByteArray>, val startedAt: Long, val fixture: Boolean, val hello: Boolean) {
         var index = 0
         val largest = packets.maxOf { it.size }
@@ -69,7 +85,7 @@ class LabLink(
     val ready: Boolean get() = helloSent && peer != null
 
     fun queue(fixture: LabFixture): Boolean {
-        if (!ready || waitingNumber != null) return false
+        if (onMesh != null || !ready || waitingNumber != null) return false
         waitingNumber = fixture.number
         waitingSince = clock()
         fixtureSubmitted = false
@@ -93,7 +109,8 @@ class LabLink(
         if (writing) return null
         val active = outgoing ?: run {
             val frame = when {
-                !helloSent -> LabFrame.Hello(local, ownLimit).also { advertised = ownLimit }
+                !helloSent -> LabFrame.Hello(local, ownLimit, profile).also { advertised = ownLimit }
+                meshQueue.isNotEmpty() -> meshQueue.removeFirst()
                 acknowledgments.isNotEmpty() -> LabFrame.Accepted(acknowledgments.removeFirst())
                 else -> LabFrame.Payload(queuedFixture?.also { queuedFixture = null } ?: return null)
             }
@@ -136,12 +153,19 @@ class LabLink(
             AssemblyResult.Pending -> true
             is AssemblyResult.Complete -> when (val frame = LabWire.decode(result.bytes)) {
                 is LabFrame.Hello -> {
-                    if (peer != null || frame.session == local) return false
+                    if (frame.profile != profile || peer != null || frame.session == local) return false
                     peer = frame.session
                     peerLimit = frame.maxValue
                     true
                 }
+                is LabFrame.Mesh -> {
+                    val callback = onMesh ?: return false
+                    if (peer == null || !helloSubmitted || !allowFixture(now)) return false
+                    callback(frame.data)
+                    true
+                }
                 is LabFrame.Payload -> {
+                    if (onMesh != null) return false
                     val sender = peer ?: return false
                     if (!helloSubmitted || acknowledgments.size >= 8 || !allowFixture(now)) return false
                     when (ledger.accept(sender, frame.fixture)) {
@@ -153,7 +177,7 @@ class LabLink(
                     true
                 }
                 is LabFrame.Accepted -> {
-                    if (peer == null) return false
+                    if (onMesh != null || peer == null) return false
                     if (waitingNumber == frame.number && fixtureSubmitted) {
                         waitingNumber = null
                         accepted(frame.number, now - waitingSince)

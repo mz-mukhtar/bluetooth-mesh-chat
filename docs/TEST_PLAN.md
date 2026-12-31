@@ -82,3 +82,7 @@ Use unique immutable test message IDs, anonymous session aliases and bounded log
 ## Evidence rules
 
 Use tests/evidence/TEMPLATE.md and FIELD_TEST_GUIDE.md. Commit sanitized summaries, fixture seeds, aggregate CSV only. No raw Bluetooth packet with personal messages, serial numbers, full keys, private logs or actual participant names. Missing evidence stays NOT RUN or BLOCKED. Every claimed gate must list exact test IDs and owner acceptance. Unit tests prove logic, not physical radio behavior.
+
+## Sprint host coverage
+
+Run both JVM suites with the [build instructions](LOCAL_SETUP.md). RouterTest drives canonical frames across deterministic encounters and checks T09–T17 with serialized journal records. MeshLinkTest exercises profile isolation and fragmentation. Retain all Phase 1 tests. See [Phase 2 evidence](../tests/evidence/phase-02-host.md).

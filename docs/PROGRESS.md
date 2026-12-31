@@ -1,14 +1,17 @@
 # Progress and agent handoff
 
 Baseline date: 2026-12-31
-Active phase: 1 — BLE foundation.
+Active phase: combined 2 and 3 — host implementation and verification.
+
+On 2027-01-01 the owner authorized both milestones from `08c114d` on a new local branch, `phase-2-3-mesh-security`. This exception to sequential gating defers all outstanding Phase 1 phone checks and acceptance. Physical work and ADB are outside this sprint. T01, C for T02/T03, T05, range loss for T06, all three T07 cases and notification Stop for T08 remain due. T04 passed on A/B with owner review pending. All three owner gates remain open.
+
 Status: Phase 0 accepted. Phase 1 implementation, independent review, corrective changes and host verification are complete. Transport defects found in the two-device smoke test are corrected and passed the screen-on retest. Offline and locked-screen tests and the owner gate are pending.
 
 | Phase | Implementation | Automated evidence | Physical evidence | Owner gate |
 |---|---|---|---|---|
 | 0 | Docs and research prepared | Repository consistency checker passed | Not applicable | Accepted 2026-12-31 |
 | 1 | Implemented and corrected after review | APK `0.2-lab`, 64 JVM tests, lint and manifest checks passed | `0.2-lab` [screen-on retest passed](../tests/evidence/phase-01-retest-0.2.md) on A/B; offline, locked and other tests not run | Pending |
-| 2 | Not started | Not run | Not run | Pending |
+| 2 | Router, journal, BLE extension (D27–28) | [78 host tests](../tests/evidence/phase-02-host.md) passed | Deferred | Pending |
 | 3 | Not started | Not run | Not run | Pending |
 | 4 | Not started | Not run | Not run | Pending |
 | 5 | Not started | Not run | Not run | Pending |

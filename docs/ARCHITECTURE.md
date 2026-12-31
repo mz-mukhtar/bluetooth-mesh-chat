@@ -93,3 +93,7 @@ which have no Android imports and run in app JVM tests. `LabService` supplies th
 platform side: foreground state, adapter state broadcasts, clocks, timers and
 the optional wake lock (D20, D21). A locked test identifies its target by session
 UUID; link handles are valid only for one connection.
+
+## Phase 2 implementation
+
+The pure JVM Router owns the bounded working set and serializes a changed subset through Journal. It publishes memory changes and returns a commit frame only after a successful transaction. Android MeshDatabase uses SQLiteOpenHelper under noBackupFilesDir. A single table with explicit box tags and primary key message ID enforces uniqueness across inbox, relay, outbox and replay records. Expiry uses a bounded in-memory scan. SqlJournal commits changes, deletions and the clock watermark together. Forwarding attempts persist before dispatch. In-flight exchanges are volatile and recover via bounded retry. MeshLinkTest exercises the extra profile on LabLink with the existing chunk and MTU machinery.

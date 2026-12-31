@@ -60,6 +60,8 @@ internal class BleTransport(
     private val session: UUID,
     private val event: (TransportEvent) -> Unit,
     private val fatal: (String) -> Unit,
+    private val profile: org.offlinemesh.core.Profile = org.offlinemesh.core.Profile.FIXTURE,
+    private val onMesh: (PeerHandle, ByteArray) -> Unit = { _, _ -> },
 ) : Transport {
     private enum class Phase { CONNECTING, MTU, DISCOVERY, SUBSCRIBE, HELLO, READY }
 
@@ -176,6 +178,13 @@ internal class BleTransport(
         addresses.clear()
     }
 
+    fun sendMesh(peer: PeerHandle, data: ByteArray): Boolean {
+        val link = links[peer]?.takeIf { it.phase == Phase.READY } ?: return false
+        if (link.wire?.queueMesh(data) != true) return false
+        guard { pump(link) }
+        return true
+    }
+
     override fun send(peer: PeerHandle, fixture: LabFixture): Boolean {
         val link = links[peer]?.takeIf { it.phase == Phase.READY } ?: return false
         if (link.wire?.queue(fixture) != true) return false
@@ -269,7 +278,11 @@ internal class BleTransport(
             session, link.mtu, ledger, ::now,
             { event(TransportEvent.FrameReceived(link.handle, it)) },
             { number, elapsed -> event(TransportEvent.LinkAccepted(link.handle, number, elapsed)) },
-        )
+        ).also { wire ->
+            if (profile != org.offlinemesh.core.Profile.FIXTURE) {
+                wire.configureMesh(profile) { onMesh(link.handle, it) }
+            }
+        }
     }
 
     private fun updateMtu(link: Link, mtu: Int) {

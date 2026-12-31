@@ -64,3 +64,8 @@ OEM restrictions may delay callbacks and produce missed slots. Temporary BLE
 address or claimed session rotation can consume admission capacity. Local caps
 bound state and attempt frequency even when identity changes. Record failures
 under T03–T08 before owner gate review.
+
+## Sprint risks
+
+- K25 • Host restart tests reopen encoded records. SQLite disk failure, process interruption, concurrent BLE roles, wall-clock changes during shutdown and locked recovery need device evidence.
+- K26 • Claimed routing hints and hop fields permit misdirection or suppression. Queue saturation and repeated contact churn can deny service. Rate buckets reset on service recreation. Exact ledgers, bounded attempts and expiry limit honest-node work.

@@ -1,0 +1,230 @@
+package org.offlinemesh.core
+
+import java.util.UUID
+import org.offlinemesh.core.MeshFrame.*
+
+private class Bucket(private val burst: Int, private val interval: Long, now: Long) {
+    private var updated = now
+    private var balance = burst * interval
+    fun take(now: Long): Boolean {
+        balance = minOf(burst * interval, balance + (now - updated).coerceAtLeast(0))
+        updated = now
+        if (balance < interval) return false
+        balance -= interval
+        return true
+    }
+}
+
+data class Neighbor(val node: Id, val session: UUID, val relay: Boolean)
+data class Send(val to: Id, val frame: MeshFrame)
+
+/** Call on a single worker. Pass wall time and elapsed realtime to tick before each event. */
+class Router(
+    private val endpoint: Endpoint,
+    private val journal: Journal,
+    val relay: Boolean,
+    private val fresh: () -> Id = { Id.fresh() },
+) {
+    private val rows = linkedMapOf<Id, Entry>()
+    val entries get() = rows.values.toList()
+    private var now = 0L
+    private var lastElapsed: Long? = null
+    private var watermark = 0L
+    private val rates = linkedMapOf<Id, Bucket>()
+    private val global = Bucket(20, 1000, 0)
+    private data class Flight(val id: Id, val until: Long, val offer: Boolean)
+    private val flights = mutableMapOf<Id, Flight>()
+
+    init {
+        val (saved, records) = journal.load()
+        watermark = saved
+        require(records.size <= Limits.SEEN)
+        for (record in records) {
+            require(record.envelope?.header?.profile?.let { it == endpoint.profile } != false)
+            require(rows.put(record.id, record) == null)
+        }
+    }
+
+    private fun commit(changes: List<Entry>, deletes: List<Id> = emptyList()) {
+        journal.apply(now, changes, deletes)
+        watermark = now
+        deletes.forEach(rows::remove)
+        changes.forEach { rows[it.id] = it }
+    }
+
+    fun tick(wall: Long, elapsed: Long) {
+        val backstep = wall < watermark
+        val delta = lastElapsed?.let { (elapsed - it).coerceAtLeast(0) } ?: 0
+        lastElapsed = elapsed
+        now = maxOf(wall, now + delta, watermark)
+        val changed = mutableListOf<Entry>()
+        val deleted = mutableListOf<Id>()
+        for (row in rows.values) {
+            if (now >= row.forget) deleted.add(row.id)
+            else if (row.box != Box.SEEN && (now >= row.expires || (backstep && watermark - wall > 1000))) {
+                changed.add(row.tombstone())
+            }
+        }
+        if (changed.isNotEmpty() || deleted.isNotEmpty() || (rows.isNotEmpty() && now - watermark >= 30_000)) {
+            commit(changed, deleted)
+        }
+        flights.entries.removeAll { it.value.until <= now || rows[it.value.id]?.pending != true }
+    }
+
+    private fun space(box: Box) = rows.values.count { it.box == box } < Limits.ROWS
+
+    private fun originate(destination: Id, kind: Kind, data: ByteArray, life: Long, links: Int): Entry {
+        val header = Header(endpoint.profile, kind, fresh(), endpoint.identity, destination, now, life, links)
+        check(header.id !in rows)
+        val sealed = endpoint.seal(header, data)
+        return Entry(header.id, sealed.digest, Box.OUT, now + life, now + life + Limits.SKEW,
+            sealed, history = if (kind == Kind.TEXT) Id(data) else null)
+    }
+
+    fun enqueue(destination: Id, text: ByteArray, life: Long = Limits.LIFE, links: Int = Limits.LINKS): Id {
+        require(text.size in 1..Limits.TEXT)
+        text.decodeToString(throwOnInvalidSequence = true)
+        check(space(Box.OUT) && rows.size < Limits.SEEN)
+        val row = originate(destination, Kind.TEXT, text, life, links)
+        commit(listOf(row))
+        return row.id
+    }
+
+    private fun allow(peer: Id): Boolean {
+        val rate = rates.getOrPut(peer) { Bucket(6, 5000, now) }
+        if (rates.size > 32) rates.remove(rates.keys.first())
+        return rate.take(now) && global.take(now)
+    }
+
+    /** Only call after the link's mesh greeting. Transport write callbacks never enter this method. */
+    fun receive(peer: Id, frame: MeshFrame): MeshFrame? = when (frame) {
+        is Hello -> null
+        is Offer -> {
+            val known = rows[frame.id]
+            when {
+                !relay || frame.hops >= Limits.LINKS -> Reject(frame.id)
+                known == null -> Request(frame.id)
+                known.digest != frame.digest || known.box == Box.SEEN -> Reject(frame.id)
+                known.box == Box.RELAY && known.hops > frame.hops -> Request(frame.id)
+                else -> Commit(frame.id, frame.digest)
+            }
+        }
+        is Transfer -> {
+            val value = frame.envelope
+            if (accept(peer, frame)) Commit(value.header.id, value.digest) else Reject(value.header.id)
+        }
+        is Commit -> {
+            val row = rows[frame.id]
+            if (flights[peer]?.id == frame.id && row?.digest == frame.digest) {
+                val attempt = row.attempts.getValue(peer).copy(accepted = true, retryAt = now + Limits.TIMEOUT)
+                commit(listOf(row.copy(attempts = row.attempts + (peer to attempt))))
+                flights.remove(peer)
+            }
+            null
+        }
+        is Reject -> {
+            if (flights[peer]?.id == frame.id) flights.remove(peer)
+            null
+        }
+        is Request -> {
+            val flight = flights[peer]
+            val row = rows[frame.id]
+            if (flight?.id == frame.id && flight.offer && row?.pending == true) {
+                flights[peer] = flight.copy(offer = false)
+                transfer(row)
+            } else null
+        }
+    }
+
+    private fun accept(peer: Id, frame: Transfer): Boolean {
+        val value = frame.envelope
+        val h = value.header
+        if (h.profile != endpoint.profile || h.origin == endpoint.identity || h.created > now + Limits.SKEW ||
+            frame.hops !in 1..h.maxLinks || frame.age !in 0 until h.lifetime) return false
+        val expires = minOf(h.created + h.lifetime, now + h.lifetime - frame.age)
+        if (expires <= now) return false
+        val local = h.destination == endpoint.identity
+        if (!local && (!relay || frame.hops == h.maxLinks)) return false
+        val existing = rows[h.id]
+        if (existing != null) {
+            if (existing.digest != value.digest || existing.box == Box.SEEN) return false
+            if (!local && frame.hops < existing.hops && existing.previous != peer) {
+                commit(listOf(existing.copy(hops = frame.hops, previous = peer, expires = minOf(existing.expires, expires))))
+            }
+            return true
+        }
+        if (rows.size >= Limits.SEEN || !allow(peer)) return false
+        val row = Entry(h.id, value.digest, if (local) Box.IN else Box.RELAY,
+            expires, h.created + h.lifetime + Limits.SKEW, value, peer, frame.hops)
+        if (!local) {
+            if (!space(Box.RELAY)) return false
+            commit(listOf(row))
+            return true
+        }
+        val data = endpoint.open(value) ?: return false
+        when (h.kind) {
+            Kind.TEXT -> {
+                if (data.size !in 1..Limits.TEXT || rows.size + 2 > Limits.SEEN || !space(Box.IN) || !space(Box.OUT)) return false
+                if (runCatching { data.decodeToString(throwOnInvalidSequence = true) }.isFailure) return false
+                val receipt = originate(h.origin, Kind.RECEIPT, h.id.bytes() + value.digest.bytes(), Limits.LIFE, Limits.LINKS)
+                check(receipt.id != h.id)
+                commit(listOf(row.copy(history = Id(data)), receipt))
+            }
+            Kind.RECEIPT -> {
+                if (data.size != 48) return false
+                val original = rows[Id(data.copyOfRange(0, 16))] ?: return false
+                val header = original.envelope?.header ?: return false
+                if (original.box != Box.OUT || original.delivered || header.kind != Kind.TEXT ||
+                    header.destination != h.origin || header.origin != h.destination ||
+                    original.digest != Id(data.copyOfRange(16, 48))) return false
+                commit(listOf(original.copy(delivered = true), row.tombstone()))
+            }
+        }
+        return true
+    }
+
+    private fun transfer(row: Entry): Transfer {
+        val value = checkNotNull(row.envelope)
+        return Transfer(value, row.hops + 1, value.header.lifetime - (row.expires - now))
+    }
+
+    private fun attempt(row: Entry, peer: Neighbor, direct: Boolean): Attempt? {
+        val previous = row.attempts[peer.node]
+        // Reserve the final slot for a future direct encounter.
+        if (previous == null && row.attempts.size >= (if (direct) Limits.PEERS else Limits.PEERS - 1)) return null
+        if (previous != null && (previous.accepted || previous.retryAt > now || previous.total >= 8)) return null
+        val count = if (previous?.session == peer.session) previous.count else 0
+        if (count >= 3) return null
+        val total = previous?.total ?: 0
+        return Attempt(peer.session, count + 1, total + 1, now + minOf(300_000L, Limits.TIMEOUT shl total))
+    }
+
+    fun disconnected(peer: Id) { flights.remove(peer) }
+
+    /** Reserve one attempt durably before handing any bytes to the adapter. */
+    fun next(neighbors: List<Neighbor>): Send? {
+        require(neighbors.size <= 4)
+        val ready = neighbors.associateBy { it.node }
+        for (direct in listOf(true, false)) {
+            for (row in rows.values) {
+                if (!row.pending || (!relay && row.box == Box.RELAY) || flights.values.any { it.id == row.id }) continue
+                val h = checkNotNull(row.envelope).header
+                val accepted = row.attempts[h.destination]
+                if (accepted?.accepted == true &&
+                    (row.box == Box.RELAY || h.kind == Kind.RECEIPT || accepted.retryAt > now)) continue
+                val target = ready[h.destination]
+                if (!direct && (row.hops + 1 >= h.maxLinks || (target != null && attempt(row, target, true) != null))) continue
+                val candidates = if (direct) listOfNotNull(target) else neighbors
+                for (peer in candidates) {
+                    if (peer.node in flights || peer.node == h.origin || peer.node == row.previous ||
+                        (!direct && (!peer.relay || peer.node == h.destination))) continue
+                    val attempt = attempt(row, peer, direct) ?: continue
+                    commit(listOf(row.copy(attempts = row.attempts + (peer.node to attempt))))
+                    flights[peer.node] = Flight(row.id, now + Limits.TIMEOUT, !direct)
+                    return Send(peer.node, if (direct) transfer(row) else Offer(row.id, row.digest, row.hops + 1))
+                }
+            }
+        }
+        return null
+    }
+}

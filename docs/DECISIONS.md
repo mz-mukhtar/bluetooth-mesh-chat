@@ -37,3 +37,8 @@ See RESEARCH.md for sources and RISKS_AND_OPEN_QUESTIONS.md for pending decision
 | D24 | Implemented, screen-on retest passed | A peripheral link exists only after the remote enables TX indications. Server connection reports alone take no link slot and are not cancelled. |
 | D25 | Implemented, screen-on retest passed | Remember which session was met at an address (in memory, 32 entries, 10 min) and do not dial it while that session has a ready link. |
 | D26 | Implemented, screen-on retest passed | Treat a GATT service change on a client connection as loss of every link to that device. No heartbeat or wake lock is added. |
+
+## Sprint decisions • 2027-01-01
+
+- D27 implements D09/D10 using one-ID inventory pages, direct push, distinct mesh and fixture modes, and an immutable binary envelope. Keep the tested GATT adapter and chunk protocol.
+- D28 uses platform SQLite transactions with a tagged, single-key journal. The shared key prevents duplicate IDs across boxes and the bounded working set permits atomic inbox and receipt updates without an ORM or schema compiler.

@@ -1,0 +1,144 @@
+package org.offlinemesh.core
+
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+import java.security.SecureRandom
+
+object Limits {
+    const val LIFE = 86_400_000L
+    const val SKEW = 300_000L
+    const val LINKS = 6
+    const val ROWS = 256
+    const val SEEN = 4096
+    const val PEERS = 16
+    const val TIMEOUT = 30_000L
+    const val TEXT = 1024
+}
+
+enum class Profile(val wire: Int) { FIXTURE(0), MESH_LAB(1), SECURE(2) }
+enum class Kind { TEXT, RECEIPT }
+
+/** Value equality for opaque binary IDs. No implicit diagnostic rendering. */
+class Id(bytes: ByteArray) {
+    private val data = bytes.copyOf()
+    val size get() = data.size
+    fun bytes() = data.copyOf()
+    override fun equals(other: Any?) = other is Id && data.contentEquals(other.data)
+    override fun hashCode() = data.contentHashCode()
+
+    companion object {
+        private val random = SecureRandom()
+        fun fresh() = Id(ByteArray(16).also(random::nextBytes))
+        fun digest(data: ByteArray) = Id(MessageDigest.getInstance("SHA-256").digest(data))
+    }
+}
+
+data class Header(
+    val profile: Profile,
+    val kind: Kind,
+    val id: Id,
+    val origin: Id,
+    val destination: Id,
+    val created: Long,
+    val lifetime: Long = Limits.LIFE,
+    val maxLinks: Int = Limits.LINKS,
+) {
+    init {
+        require(profile != Profile.FIXTURE && id.size == 16)
+        require(origin.size == 32 && destination.size == 32 && origin != destination)
+        require(created in 1..Long.MAX_VALUE - Limits.LIFE - Limits.SKEW)
+        require(lifetime in 1..Limits.LIFE && maxLinks in 1..Limits.LINKS)
+    }
+
+    fun encode(): ByteArray = ByteBuffer.allocate(100)
+        .put(1).put(profile.wire.toByte()).put(kind.ordinal.toByte())
+        .put(id.bytes()).put(origin.bytes()).put(destination.bytes())
+        .putLong(created).putLong(lifetime).put(maxLinks.toByte()).array()
+}
+
+internal fun ByteBuffer.readId(size: Int) = Id(ByteArray(size).also { get(it) })
+
+class Envelope(val header: Header, val body: Id, val signature: Id) {
+    init {
+        require(body.size in 1..2048)
+        require(signature.size == if (header.profile == Profile.SECURE) 64 else 0)
+    }
+
+    fun encode(): ByteArray = ByteBuffer.allocate(104 + body.size + signature.size)
+        .put(header.encode()).putShort(body.size.toShort()).put(body.bytes())
+        .putShort(signature.size.toShort()).put(signature.bytes()).array()
+
+    val digest by lazy { Id.digest(encode()) }
+
+    companion object {
+        fun decode(bytes: ByteArray): Envelope? = runCatching {
+            require(bytes.size in 105..2216)
+            val b = ByteBuffer.wrap(bytes)
+            require(b.get().toInt() == 1)
+            val header = Header(
+                Profile.entries[b.get().toInt()], Kind.entries[b.get().toInt()],
+                b.readId(16), b.readId(32), b.readId(32), b.long, b.long, b.get().toInt(),
+            )
+            val size = b.short.toInt()
+            require(size in 1..2048 && size <= b.remaining() - 2)
+            val body = b.readId(size)
+            require(b.short.toInt() == b.remaining())
+            Envelope(header, body, b.readId(b.remaining()))
+        }.getOrNull()
+    }
+}
+
+/** Only the local endpoint can open a body. Relay policy never calls open. */
+interface Endpoint {
+    val identity: Id
+    val profile: Profile
+    fun seal(header: Header, payload: ByteArray): Envelope
+    fun open(envelope: Envelope): ByteArray?
+}
+
+sealed interface MeshFrame {
+    data class Hello(val node: Id, val relay: Boolean) : MeshFrame
+    data class Offer(val id: Id, val digest: Id, val hops: Int) : MeshFrame
+    data class Request(val id: Id) : MeshFrame
+    data class Transfer(val envelope: Envelope, val hops: Int, val age: Long) : MeshFrame
+    data class Commit(val id: Id, val digest: Id) : MeshFrame
+    data class Reject(val id: Id) : MeshFrame
+}
+
+object MeshWire {
+    fun encode(frame: MeshFrame): ByteArray {
+        val b = ByteBuffer.allocate(2304).put(1)
+        when (frame) {
+            is MeshFrame.Hello -> b.put(1).put(frame.node.bytes()).put(if (frame.relay) 1 else 0)
+            is MeshFrame.Offer -> b.put(2).put(frame.id.bytes()).put(frame.digest.bytes()).put(frame.hops.toByte())
+            is MeshFrame.Request -> b.put(3).put(frame.id.bytes())
+            is MeshFrame.Transfer -> b.put(4).put(frame.hops.toByte()).putLong(frame.age).put(frame.envelope.encode())
+            is MeshFrame.Commit -> b.put(5).put(frame.id.bytes()).put(frame.digest.bytes())
+            is MeshFrame.Reject -> b.put(6).put(frame.id.bytes())
+        }
+        return b.array().copyOf(b.position())
+    }
+
+    fun decode(bytes: ByteArray): MeshFrame? = runCatching {
+        require(bytes.size in 2..2304)
+        val b = ByteBuffer.wrap(bytes)
+        require(b.get().toInt() == 1)
+        val result = when (b.get().toInt()) {
+            1 -> MeshFrame.Hello(b.readId(32), b.get().toInt().also { require(it in 0..1) } == 1)
+            2 -> MeshFrame.Offer(b.readId(16), b.readId(32), b.get().toInt().also { require(it in 1..Limits.LINKS) })
+            3 -> MeshFrame.Request(b.readId(16))
+            4 -> {
+                val hops = b.get().toInt()
+                val age = b.long
+                val envelope = requireNotNull(Envelope.decode(ByteArray(b.remaining()).also { b.get(it) }))
+                require(hops in 1..envelope.header.maxLinks && age in 0 until envelope.header.lifetime)
+                MeshFrame.Transfer(envelope, hops, age)
+            }
+            5 -> MeshFrame.Commit(b.readId(16), b.readId(32))
+            6 -> MeshFrame.Reject(b.readId(16))
+            else -> error("Unknown mesh frame")
+        }
+        require(!b.hasRemaining())
+        result
+    }.getOrNull()
+}

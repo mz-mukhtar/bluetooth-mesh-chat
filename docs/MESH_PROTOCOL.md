@@ -1,6 +1,6 @@
 # Mesh protocol — v0 design contract
 
-Status: implemented Phase 1 lab profile, wire version 1, with device verification of the corrections pending. The routing schema and secure envelope sections remain design drafts for Phases 2 and 3. Maintain a versioned spec and fixtures when changing format.
+Status: implemented Phase 1 lab profile, wire version 1, with device verification of the corrections pending. The implemented mesh profile below supersedes the proposals where they differ. Maintain a versioned spec and fixtures when changing format.
 
 ## Goals and responsibilities
 
@@ -163,3 +163,22 @@ on every test device.
   unaccepted outgoing fixture after 30 seconds.
 - Reference fixture #1 (ASCII) is `01 07 00 08 00 00 00 01 01 42 4c 45`.
   Acceptance #1 is `01 05 00 04 00 00 00 01`.
+
+## Implemented mesh profile v1 (D27)
+
+Retain chunk v1 and the Phase 1 HELLO layout. Mode 0 selects original fixtures, 1 selects JVM mesh fixtures and 2 selects secure v1. A mismatch closes the link. Modes 1 and 2 use logical type 8 exclusively after HELLO. The payload begins with version 01 and one type byte. All integers are big-endian. IDs are opaque byte strings. Fixed lengths, exact consumption and version checks apply.
+
+| Type | Remaining fields in order |
+|---|---|
+| 1 | Claimed node 32, relay opt-in u8 (0 or 1) |
+| 2 | Inventory of one eligible ID 16, digest 32, proposed link count u8 |
+| 3 | Request ID 16 |
+| 4 | Links traversed u8, estimated age u64 ms, immutable envelope |
+| 5 | Durable link commit ID 16, digest 32 |
+| 6 | Rejected ID 16, generic to avoid disclosing private contact status |
+
+Example request including logical header for an all-zero test ID is `01 08 00 12 01 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00`. One outstanding exchange per neighbor, one active path per envelope. Direct transfers skip inventory. A relay requests missing or improved copies and can confirm an existing durable copy. Unanswered exchanges consume attempts. Retry delay doubles from 30 s to 300 s. Reserve peer slot 16 for direct. A claimed direct commit pauses origin fallback for 30 s pending receipt. Relay copies stop on direct commit. Neither commits nor inventory authenticate peers.
+
+Immutable header (100 bytes) = version 01, suite/profile u8, kind u8 (0 text, 1 receipt), random ID 16, origin 32, destination 32, created epoch ms u64, lifetime ms u64, max links u8. Append body length u16, body 1–2048 bytes, signature length u16, signature (0 lab, 64 secure). SHA-256 over this complete sequence gives the immutable digest. Receipt payload is original ID 16 followed by digest 32. Only a reversed origin/destination pair matching a pending local text can confirm it. No receipt for receipts. Lab endpoint implementation exists only in host tests.
+
+Each live box has at most 256 envelopes of at most 2216 bytes, below 1 MiB. Entries include forwarding metadata separately. All boxes and tombstones together have 4096 slots. Effective deadline is the earlier of creation plus lifetime and local arrival plus remaining propagated lifetime. Age advances using elapsed time and wall time, with a persisted high-water mark on changes and every 30 s while active. A backward step over 1 s below that mark expires live entries. Keep digests through original expiry plus five minutes. Wall time manipulation during downtime can escape detection. Better paths from another neighbor can reduce link count and deadline, retaining attempts.

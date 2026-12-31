@@ -26,7 +26,8 @@ data class LabFixture(val number: Int, val kind: FixtureKind) {
 
 internal sealed interface LabFrame {
     /** [maxValue] is the largest characteristic value the sender's end of the link can carry. */
-    data class Hello(val session: UUID, val maxValue: Int) : LabFrame
+    data class Hello(val session: UUID, val maxValue: Int, val profile: Profile = Profile.FIXTURE) : LabFrame
+    class Mesh(val data: ByteArray) : LabFrame
     data class Payload(val fixture: LabFixture) : LabFrame
     data class Accepted(val number: Int) : LabFrame
     data object Error : LabFrame
@@ -34,20 +35,20 @@ internal sealed interface LabFrame {
 
 internal object LabWire {
     const val VERSION = 1
-    private const val MODE_LAB = 0
     const val MAX_FRAME = 4096
     private const val HEADER = 4
     private const val BOTH_ROLES = 3
 
     fun encode(frame: LabFrame): ByteArray = when (frame) {
         is LabFrame.Hello -> frame(1, 22).apply {
-            put(MODE_LAB.toByte())
+            put(frame.profile.wire.toByte())
             putLong(frame.session.mostSignificantBits)
             putLong(frame.session.leastSignificantBits)
             putShort(MAX_FRAME.toShort())
             put(BOTH_ROLES.toByte())
             putShort(frame.maxValue.toShort())
         }.array()
+        is LabFrame.Mesh -> frame(8, frame.data.size).put(frame.data).array()
         is LabFrame.Payload -> frame(7, 5 + frame.fixture.kind.size).apply {
             putInt(frame.fixture.number)
             put((frame.fixture.kind.ordinal + 1).toByte())
@@ -69,13 +70,15 @@ internal object LabWire {
         if (size != buffer.remaining()) return null
         return when (type) {
             1 -> {
-                if (size != 22 || buffer.get().toInt() != MODE_LAB) return null
+                if (size != 22) return null
+                val profile = Profile.entries.getOrNull(buffer.get().toInt()) ?: return null
                 val session = UUID(buffer.long, buffer.long)
                 if (buffer.short.toInt() != MAX_FRAME || buffer.get().toInt() != BOTH_ROLES) return null
                 val maxValue = buffer.short.toInt()
                 if (maxValue !in ValueSize.BASELINE..Chunks.MAX_VALUE) return null
-                LabFrame.Hello(session, maxValue)
+                LabFrame.Hello(session, maxValue, profile)
             }
+            8 -> if (size in 2..2304) LabFrame.Mesh(ByteArray(size).also { buffer.get(it) }) else null
             5 -> if (size == 4) buffer.int.takeIf { it > 0 }?.let(LabFrame::Accepted) else null
             6 -> if (size == 1 && buffer.get().toInt() != 0) LabFrame.Error else null
             7 -> {
