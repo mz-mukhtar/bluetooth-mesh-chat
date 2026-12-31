@@ -24,6 +24,8 @@ Phase 1 status: open unless noted. Impact estimates are engineering judgment, no
 | K18 | Differing advertising and connection addresses may cause repeated duplicate connections (M2) | Medium | Keep two phones linked for 2–3 min and count duplicate-link closes. | P1 |
 | K19 | CPU suspension may delay GATT responses posted to the main thread or cause false timeouts on wake (M4) | Medium | Compare natural-sleep receive timings and errors in T07. | P1/P4 |
 | K20 | A scan started once may be downgraded after running a long time (M5) | Medium | Record new-discovery delay against time since lab start. | P1/P4 |
+| K21 | Natural-sleep slots rely on an ordinary timer and may never run on a suspended sender, leaving locked sending in T07-E/N inconclusive | High | Record misses as scheduling, not Bluetooth. If cases stay inconclusive, the owner decides whether to authorize a wake-up trigger such as an alarm. | P1 |
+| K22 | CPU sleep time is recorded only for an armed run, so T07-R cannot show that the receiver suspended | Medium | State this in T07-R results. A receive-side sleep measurement would need an authorized code change. | P1 |
 
 ## Remaining review findings (low priority)
 
@@ -49,7 +51,8 @@ Technical debt: `BleTransport` and the Android parts of `LabService` have no aut
 4. Confirm/review proposed HPKE + signature MVP security approach and no forward secrecy before P3 implementation; no real messages before that gate.
 5. Confirm trial participation, local rules/authorization and test locations before campus trial, and realistic delivery latency/power targets after initial measurements. No user location is required for development.
 6. Confirm later if dedicated relays, group/public channels, or further platform support are desired.
-7. Decide how T07 treats wake-lock assisted results. The app holds no wake lock in normal operation, so only natural-sleep runs describe product behavior.
+7. Resolved 2026-12-31 (D22): natural-sleep runs are the primary T07 evidence and wake-lock assisted runs are supplementary.
+8. Confirm or change the proposed T07 rule that any communication failure fails a case. The test plan sets no ratio for the lock run.
 
 Phase 1 phone evidence is pending. K01 and K02 need on-device data on
 filtered scan, indications, reconnection and both GATT roles under lock. The

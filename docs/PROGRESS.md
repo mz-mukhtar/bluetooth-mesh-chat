@@ -32,16 +32,26 @@ Status: Phase 0 accepted. Phase 1 implementation, independent review, corrective
 - Requirements exercised by this phase are R01, R02, R08, R13, R14 and R17. Host and physical evidence are tracked separately in [the Phase 1 run record](../tests/evidence/phase-01-host.md).
 - Run T01–T08 on the approved phones via the [Phase 1 phone procedure](FIELD_TEST_GUIDE.md#phase-1-phone-procedure). Exact device models/API levels, radio behavior, notification and port cleanup, and locked discovery are pending. Phase 2 requires separate owner approval.
 
+## T07 status
+
+Natural-sleep runs decide each case (D22). See the [procedure](FIELD_TEST_GUIDE.md#t07-locked-screen-cases).
+
+| Case | Natural sleep (primary) | Wake-lock assisted (supplementary) |
+|---|---|---|
+| T07-R locked reception | NOT RUN | Not applicable |
+| T07-E existing link | NOT RUN | NOT RUN |
+| T07-N new peer discovery | NOT RUN | NOT RUN |
+
 ## Handoff — Phase 1 corrections after review
 
 - Date / agent / phase: 2026-12-31, Claude Code, Phase 1.
-- Git commit or worktree state: checkpoint `0f96d81` on branch `phase-1-ble-foundation`; corrective changes uncommitted on top.
+- Git commit or worktree state: branch `phase-1-ble-foundation`; checkpoint `0f96d81`, corrections `2753cb0`, then a documentation commit for D22.
 - Owner-approved scope: save the review, checkpoint, fix H3, H4, M1, M3 and M6, document the rest, verify on the workstation only.
 - Changes and decisions: locked-test modes and session-based targeting (D20), service start and adapter state handling (D21), tests. `WAKE_LOCK` permission added.
 - Requirement IDs: R08, R13, R14, R17.
 - Automated results: 49 JVM tests passed, lint 0 errors and 2 warnings, APK signature and permissions checked. See [the corrective run](../tests/evidence/phase-01-corrective.md) and [the review](../tests/evidence/phase-01-independent-review.md).
 - Physical tests: not run.
-- Known risks: K16–K20 and low findings in the [risk register](RISKS_AND_OPEN_QUESTIONS.md).
+- Known risks: K16–K22 and low findings in the [risk register](RISKS_AND_OPEN_QUESTIONS.md).
 - Next recommended action: two-phone smoke check, then the [Phase 1 phone procedure](FIELD_TEST_GUIDE.md#phase-1-phone-procedure), once the owner authorizes installs.
 - Gate state: implementation complete and automated pass; physical evidence not run; owner acceptance pending.
 

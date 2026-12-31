@@ -83,30 +83,85 @@ events before starting the next lab session, which clears the previous events.
    off. Record the visible state and whether Android stopped the process.
    Restore settings, explicitly enable again, then move peers out of range and
    back. Record disconnect, resource cleanup, reconnect and any timeout.
-5. **T07 existing link.** Set a device screen lock on both participating test
-   phones if already authorized. Disconnect USB and chargers, since a powered
-   phone may never suspend. With both ready, arm a locked test for a peer on the
-   sender and lock both phones within two minutes. Leave them locked for 10–15
-   minutes. The sender has five slots at two-minute intervals. Run each
-   direction in both modes and report them separately:
-   - **Natural sleep:** no wake lock. Each slot line shows the CPU sleep time
-     since arming. A missed slot means the timer ran late, not that BLE failed.
-     A run showing 0 s asleep says nothing about sleeping behavior.
-   - **Wake-lock assisted:** the sender's CPU stays awake, so timed sends can be
-     evaluated. The receiver holds no wake lock. This is not evidence that a
-     sleeping sender can transmit.
-
-   Also send by hand from an unlocked phone to a locked, sleeping one. After
-   unlocking, collect slot lines, fixture/acceptance events and matching
-   receiver events. Note display and keyguard state and notification visibility.
-6. **T07 new discovery.** Start with no ready peer, both labs active and phones
-   physically out of range. Arm a next-peer test on the sender, lock both, then
-   bring them near before the first slot. Collect new scan/ready events,
-   timestamps, the time since lab start, and at least five locked transfers for
-   the case. Repeat with roles reversed and in both modes. If the link drops and
-   the same peer returns, later slots use the new link. A peer that restarts its
-   lab counts as a new peer and needs a new run.
-7. **T08.** Stop from the app, then repeat with Stop in the foreground
+5. **T07.** Follow the three [locked-screen cases](#t07-locked-screen-cases)
+   below. Record each case separately.
+6. **T08.** Stop from the app, then repeat with Stop in the foreground
    notification. Confirm the notification is removed and the other phone loses
    the connection. Keep observing past the reconnect window and confirm the
    stopped phone does not reappear until a user enables the lab again.
+
+### T07 locked-screen cases
+
+Natural-sleep runs decide the result (D22). Wake-lock assisted runs are extra
+diagnostics and never turn a failed or inconclusive case into a pass.
+
+**Setup for every case**
+
+- With the device owner's permission, use a secure screen lock that engages when
+  the screen turns off and is not held open by Extend Unlock or similar. Without
+  it, slots are skipped and lines carry no lock label.
+- Disconnect USB and chargers from any phone under test.
+- Note the clock time when each lab is enabled. Event lines show seconds since
+  that moment.
+- Run 10–15 minutes locked, in both directions, with at least five attempted
+  transfers per direction.
+- Capture events before stopping or restarting a lab. Events are memory-only.
+
+**T07-R, locked reception.** Make both phones Ready, then lock only the
+receiver. Keep the sender unlocked with the lab open. Wait at least two minutes,
+then send the multi-fragment fixture by hand about every two minutes, waiting
+for acceptance each time. No test timer is involved. Record `Rx` lines and their
+lock label on the receiver, and acceptance with its milliseconds on the sender.
+The app records CPU sleep only for an armed run, so this case shows a locked,
+unplugged receiver without proving that its CPU had suspended.
+
+**T07-E, existing link.** Make both phones Ready, arm
+**Locked test · natural sleep** for the peer on the sender, and lock both phones
+within two minutes. The sender has five slots at two-minute intervals.
+
+**T07-N, new peer discovery.** Start both labs out of range with no Ready peer.
+Arm **Next peer test · natural sleep** on the sender, lock both, then bring the
+phones near before the first slot. Judge discovery from the `Service seen` and
+`Ready` lines, which do not depend on the test timer. Record the role on the
+`Ready` line: central scanned and connected, peripheral was found. Also record
+one encounter that starts after at least five minutes locked, since a freshly
+locked phone may not have suspended. Restart both labs before each repeat.
+
+**Reading a run**
+
+Every slot line in E and N shows the CPU sleep time since arming. Report it. A
+natural run showing 0 s asleep covers a locked screen, not a suspended CPU.
+After unlocking, keep the lab open until `Locked test finished` appears. A
+pending timer may need up to two more minutes awake before it reports.
+
+| What the events show | Class | Counts as a transfer attempt |
+|---|---|---|
+| `Locked slot N missed · timer ran … late` | Test scheduling miss | No |
+| Slot with no line because the run had not reached it | Test scheduling miss | No |
+| `skipped · phone was awake or unlocked` | Invalid slot (procedure) | No |
+| `skipped · no ready link`, peer not yet brought near | Invalid slot (procedure) | No |
+| `skipped · no ready link`, peer in range with its lab running | Communication failure: record disconnect and error lines from both phones | No, report separately |
+| `Tx attempt #n` then `Tx #n skipped` | Communication failure: link gone or earlier fixture unanswered | Yes, failed |
+| `Tx attempt #n`, then `Lab link accepted #n` | Success | Yes |
+| `Tx attempt #n`, receiver has `Rx #n`, sender has no acceptance | Communication failure on the return path | Yes, failed |
+| `Tx attempt #n`, neither acceptance nor `Rx #n` | Communication failure on the forward path | Yes, failed |
+
+For each case and direction record attempts, successes, communication failures,
+scheduling misses, invalid slots and CPU sleep time. The result is:
+
+- **FAIL** if a communication failure occurred, or, in N, if the phones were in
+  range with labs running and no `Ready` line with the lock label appeared
+  before they were unlocked.
+- **INCONCLUSIVE** if there were no communication failures but fewer than five
+  attempts, for example because slots were missed. Repeat the run.
+- **PASS** candidate if there were at least five attempts and all succeeded, and
+  in N discovery also happened while locked.
+
+The test plan sets no pass ratio for the lock run, so failing a case on a single
+communication failure is a proposed rule until the owner confirms it. The owner
+reviews the recorded counts and accepts or rejects each case.
+
+**Supplementary assisted runs.** Repeat E or N with the wake-lock assisted
+button and label the results as such. A slot missed in natural sleep but sent
+successfully when assisted points to scheduling. A failure in both points to
+Bluetooth or the app.

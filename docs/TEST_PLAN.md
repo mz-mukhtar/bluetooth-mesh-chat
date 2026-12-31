@@ -12,7 +12,7 @@ Status: planned, no Android build or physical measurement in Phase 0. The owner 
 | T04 | 1 | Direct A↔B bidirectional synthetic frames with only A/B active; test ASCII, Unicode bytes, small and multi-fragment, exact bytes, no duplication. | R02 |
 | T05 | 1 | Denied/revoked permissions and Bluetooth off; clear UX, safe stop/recovery. | R14/R17 |
 | T06 | 1 | No unsupported API crashes; disconnect/reconnect, GATT resource cleanup and timeouts. | R14 |
-| T07 | 1 | User-enable FGS, lock both phones; existing data transfer and new filtered discovery/reconnect (keep one radio peer out initially then bring near); record notification, timings, model and settings. | R08 |
+| T07 | 1 | User-enable FGS, lock both phones; existing data transfer and new filtered discovery/reconnect (keep one radio peer out initially then bring near); record notification, timings, model and settings. Record locked reception, existing link and new discovery separately; natural sleep is the primary evidence (D22). | R08 |
 | T08 | 1 | User stops mesh and relay; scan/advertise/connection cleanup; no hidden restart. | R17 |
 | T09 | 2 | A and C in range, B available; direct A→C preferred and tested with B disabled too; no unnecessary forwarding. | R02 |
 | T10 | 2 | Physical A↔B↔C, A↔C unavailable confirmed, synthetic A→C through B; observed path, B-off negative control. | R03 |
@@ -62,7 +62,7 @@ Provisional lab targets for reproducibility, not guarantees. Owner may tune only
 - Direct baseline: 20 unique synthetic frames each direction, at least 19/20 acknowledged at destination within 15s in stable controlled near-range (repeat with fragmentation; note size and timeout). 0 incorrect/duplicate deliveries. Record all failures.
 - Forced relay: 20 unique sends A→C and 20 C→A, >=19/20 within 30s in stable two-link setup after discovery; 0 unexpected direct paths, 0 duplicate delivered messages. If rate/latency fails, keep phase blocked or explicitly owner-approved with documented limitation.
 - Delayed path: 10 messages queued, establish later encounter within lifetime; 10/10 eventually committed and endpoint-confirmed in controlled case; record waiting and active transfer delay separately. Negative B-off control must not mark delivered.
-- Lock smoke P1: existing link and new peer discovery during 10–15 min locked condition; record evidence for each device/role, at least 5 synthetic transfers per case. A single failed required condition blocks broad background claim.
+- Lock smoke P1: existing link and new peer discovery during 10–15 min locked condition; record evidence for each device/role, at least 5 synthetic transfers per case. A single failed required condition blocks broad background claim. Per D22, only natural-sleep runs decide the result, the three cases are reported separately, and missed or invalid slots are counted apart from communication failures.
 - P4: repeat screen-off/locked cases for each device and role at least three times, with 30min smoke and target 2h window where practical. Measure percentile delays, failures and power; report supported/unsupported conditions. If time window shorter, mark test incomplete.
 - Security: 100% negative test rejection, no plaintext/key leaks observed at relay, exact duplicate idempotence, no delivery on forged/invalid receipt. This is not a formal audit.
 - Campus: descriptive measurements rather than invented targets; after pilot, owner sets realistic service goals. Never round a tiny sample into generalized reliability.

@@ -1,6 +1,6 @@
 # Architecture baseline
 
-Status: overall design baseline, with the Phase 1 implementation boundary described below. Goals R01–R20 and decisions D01–D21.
+Status: overall design baseline, with the Phase 1 implementation boundary described below. Goals R01–R20 and decisions D01–D22.
 
 ## Component model
 
