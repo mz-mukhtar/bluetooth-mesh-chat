@@ -13,6 +13,7 @@ Phase 1 baseline status: Phase 0 accepted. Phase 1 implementation, independent r
 | 1 | Implemented and corrected after review | APK `0.2-lab`, 64 JVM tests, lint and manifest checks passed | `0.2-lab` [screen-on retest passed](../tests/evidence/phase-01-retest-0.2.md) on A/B; offline, locked and other tests not run | Pending |
 | 2 | Router, journal, BLE extension (D27–28) | [78 host tests](../tests/evidence/phase-02-host.md) passed | Deferred | Pending |
 | 3 | Encrypted diagnostic mesh, QR pins and receipts (D29–30) | [98 integrated tests and independent source recheck](../tests/evidence/phase-03-host.md) passed | Deferred | Pending |
+| 4 | Software lifecycle checkpoint | [100 JVM tests, build and lint passed](../tests/evidence/phase-04-host.md) | NOT RUN, third device unavailable | Pending |
 | 4 | Not started | Not run | Not run | Pending |
 | 5 | Not started | Not run | Not run | Pending |
 | 6 | Not started | Not run | Not run | Pending |

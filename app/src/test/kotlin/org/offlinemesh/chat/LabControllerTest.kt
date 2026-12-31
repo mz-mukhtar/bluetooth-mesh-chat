@@ -178,6 +178,29 @@ class LabControllerTest {
     }
 
     @Test
+    fun obsoleteFailureCannotStopTheNewSession() {
+        controller.start()
+        val oldFailure = platform.fatal
+        controller.halt("Stopped by user")
+        controller.start()
+        oldFailure("Old callback")
+        assertTrue(controller.isRunning)
+        assertEquals(1, platform.transport.starts)
+        assertEquals(1, platform.ends)
+        assertEquals(0, noted("Old callback"))
+    }
+
+    @Test
+    fun repeatedStopDoesNotEndTheServiceAgain() {
+        controller.start()
+        controller.halt("Stopped by user")
+        controller.halt("Stopped by user")
+        assertEquals(1, platform.ends)
+        assertEquals(1, platform.transport.stops)
+        assertFalse(controller.isRunning)
+    }
+
+    @Test
     fun blockedStartStopsTheServiceWithoutForegroundOrRadio() {
         platform.blocked = "Bluetooth is off"
         controller.start()

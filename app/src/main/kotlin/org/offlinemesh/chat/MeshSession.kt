@@ -55,7 +55,7 @@ internal class MeshSession(
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun nextTask(): (suspend MeshSession.() -> Unit)? = select {
         queue.onReceive { it }
-        onTimeout(1000) { null }
+        onTimeout(5000) { null }
     }
 
     private val job = CoroutineScope(Dispatchers.IO).launch {
@@ -64,8 +64,13 @@ internal class MeshSession(
                 MeshDatabase(context.applicationContext, "mesh-v1.db").use { db ->
                     vault = openVault(db)
                     router = Router(vault.endpoint, SqlJournal(db, vault.protection), relay)
+                    val recovered = router.entries.count { it.pending }
+                    if (recovered > 0) LabConsole.note("Recovered $recovered queued envelopes")
                     while (isActive) {
+                        val live = router.entries.count { it.pending }
                         router.tick(System.currentTimeMillis(), SystemClock.elapsedRealtime())
+                        val expired = live - router.entries.count { it.pending }
+                        if (expired > 0) LabConsole.note("Expired $expired queued envelopes")
                         schedule()
                         show()
                         val task = nextTask() ?: continue

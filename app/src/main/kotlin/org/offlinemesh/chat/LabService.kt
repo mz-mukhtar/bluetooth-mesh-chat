@@ -35,6 +35,7 @@ internal class LabService : Service(), LabPlatform {
     private var mesh: MeshSession? = null
     private var watchingRadio = false
     private var wakeLock: PowerManager.WakeLock? = null
+    private var activeRun: UUID? = null
 
     private val radioState = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -49,7 +50,7 @@ internal class LabService : Service(), LabPlatform {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            START -> if (!LabConsole.state.value.active) {
+            START -> if (!controller.isRunning) {
                 secure = intent.getBooleanExtra(SECURE, false)
                 relay = secure && intent.getBooleanExtra(RELAY, false)
                 controller.start()
@@ -107,18 +108,27 @@ internal class LabService : Service(), LabPlatform {
 
     override fun openSession(fatal: (String) -> Unit): Transport {
         val session = UUID.randomUUID()
+        activeRun = session
+        val currentFatal: (String) -> Unit = { reason ->
+            if (activeRun == session) fatal(reason)
+        }
         LabConsole.start(session.toString().take(8))
         val adapter = BleTransport(this, session, {
-            LabConsole.onEvent(it, screenOffAndLocked())
-            mesh?.event(it)
-        }, fatal, if (secure) Profile.SECURE else Profile.FIXTURE, { handle, bytes -> mesh?.receive(handle, bytes) })
+            if (activeRun == session) {
+                LabConsole.onEvent(it, screenOffAndLocked())
+                mesh?.event(it)
+            }
+        }, currentFatal, if (secure) Profile.SECURE else Profile.FIXTURE, { handle, bytes ->
+            if (activeRun == session) mesh?.receive(handle, bytes)
+        })
         if (secure) {
-            mesh = MeshSession(this, relay, adapter::sendMesh, fatal, adapter::closeMeshPeer).also(LabConsole::mesh)
+            mesh = MeshSession(this, relay, adapter::sendMesh, currentFatal, adapter::closeMeshPeer).also(LabConsole::mesh)
         }
         return adapter
     }
 
     override fun closeSession() {
+        activeRun = null
         mesh?.stop()
         mesh = null
         LabConsole.stop()

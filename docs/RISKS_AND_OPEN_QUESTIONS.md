@@ -1,5 +1,7 @@
 # Risks and open questions
 
+Phase 4 host work keeps K01, K19–K22, K25 and K28 open. Screen-off discovery, Doze timing, OEM restrictions, battery impact, abrupt process death and real GATT reconnection require physical evidence. A five-second idle actor wakeup reduces ordinary checks but its actual energy effect has not been measured.
+
 Phase 1 status: open unless noted. Impact estimates are engineering judgment, not measured performance.
 
 | ID | Risk / uncertainty | Impact | Response or decision | Gate |

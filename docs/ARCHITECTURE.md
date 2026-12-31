@@ -1,5 +1,9 @@
 # Architecture baseline
 
+## Phase 4 lifecycle
+
+The foreground service continues to own BLE and the secure actor independently of the activity. A run UUID gates late adapter and storage callbacks. The controller also gates a late fatal callback by generation and makes Stop idempotent. Service Stop cancels the actor and adapter, including queued callbacks and GATT resources. The actor reports recovered and expired queue counts without payloads or identifiers. Its bounded five-second idle check is event-interrupted, uses no wake lock, and may be deferred by device sleep. The previous natural-sleep test remains the primary physical evidence.
+
 Status: overall design baseline, with the Phase 1 implementation boundary described below. Goals R01–R20 and decisions D01–D26.
 
 ## Component model

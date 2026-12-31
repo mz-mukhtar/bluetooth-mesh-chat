@@ -1,5 +1,9 @@
 # Test plan and phase gates
 
+## Phase 4 host checkpoint
+
+The controller regression suite now checks that a late fatal callback from a previous run cannot stop a new session and that repeated Stop ends one run once. Existing timer tests advance uptime and elapsed clocks separately. Router and SQLite tests continue to cover restart, expiry, retry and atomic receipt handling. T26–T33 physical portions remain NOT RUN and are listed in the field guide. A JVM timer advance is no evidence of Bluetooth operation during Doze.
+
 Status: planned, no Android build or physical measurement in Phase 0. The owner approves each gate. Where test fixtures simulate behavior, label them as simulation; an emulator cannot substitute for physical radio evidence. Test results distinguish pass, fail, blocked, not run and inconclusive.
 
 ## Test matrix

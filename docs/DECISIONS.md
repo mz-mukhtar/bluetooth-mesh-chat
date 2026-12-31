@@ -1,5 +1,9 @@
 # Decision register
 
+## Phase 4 software checkpoint
+
+On 2027-01-01 the owner authorized combined Phase 4 and 5 development with all earlier physical gates deferred. D31 keeps the user-started connected-device foreground service and the existing low-power filtered scan. The service and controller reject callbacks belonging to an ended session. The secure actor checks timers every five seconds while idle, and link events wake it immediately. No wake lock or automatic restart was added. Physical energy and screen-off behavior remain unmeasured.
+
 Baseline 2026-12-31. "Established" reflects owner direction; "proposed baseline" is a reasoned default to use for planning, pending owner confirmation and actual device evidence; "deferred" requires a later decision. Significant changes require an ADR and owner approval.
 
 | ID | Status | Decision and rationale |

@@ -40,6 +40,9 @@ internal interface LabPlatform {
 /** Owns one user-started lab session and its locked test. Call on a single thread. */
 internal class LabController(private val platform: LabPlatform) {
     private var transport: Transport? = null
+    val isRunning: Boolean get() = transport != null
+    private var ending = false
+    private var generation = 0
     private var fixtureNumber = 0
     private var test: LockTest? = null
 
@@ -55,6 +58,7 @@ internal class LabController(private val platform: LabPlatform) {
 
     fun start() {
         if (transport != null) return
+        ending = false
         platform.blocker()?.let { return halt(it) }
         try {
             platform.enterForeground()
@@ -65,7 +69,14 @@ internal class LabController(private val platform: LabPlatform) {
         }
         fixtureNumber = 0
         platform.watchRadio()
-        val opened = platform.openSession(::halt)
+        val run = ++generation
+        val opened = platform.openSession { reason ->
+            if (generation == run) halt(reason)
+        }
+        if (ending) {
+            opened.stop()
+            return
+        }
         transport = opened
         opened.start()
         // start() reports failures by calling halt before it returns.
@@ -73,6 +84,8 @@ internal class LabController(private val platform: LabPlatform) {
     }
 
     fun halt(reason: String?) {
+        if (ending) return
+        ending = true
         reason?.let(platform::note)
         release()
         platform.endService()
@@ -80,6 +93,7 @@ internal class LabController(private val platform: LabPlatform) {
 
     /** Idempotent cleanup of the radio, timers, receiver and wake lock. */
     fun release() {
+        generation++
         endTest("Locked test ended · lab stopped")
         platform.cancel(monitor)
         platform.unwatchRadio()
