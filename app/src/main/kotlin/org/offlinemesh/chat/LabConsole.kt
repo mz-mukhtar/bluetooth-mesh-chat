@@ -8,6 +8,7 @@ import org.offlinemesh.core.PeerHandle
 import org.offlinemesh.core.TransportEvent
 
 internal data class LabState(
+    val mesh: MeshSession? = null,
     val active: Boolean = false,
     val alias: String? = null,
     val status: String = "Stopped",
@@ -26,9 +27,11 @@ internal object LabConsole {
         current.value = LabState(active = true, alias = alias, status = "Starting Bluetooth lab")
     }
 
+    fun mesh(session: MeshSession) = current.update { it.copy(mesh = session) }
+
     fun status(text: String) = current.update { it.copy(status = text) }
 
-    fun stop() = current.update { it.copy(active = false, status = "Stopped", lockRun = null, peers = emptyMap()) }
+    fun stop() = current.update { it.copy(mesh = null, active = false, status = "Stopped", lockRun = null, peers = emptyMap()) }
 
     fun lockRun(text: String?) = current.update { it.copy(lockRun = text) }
 
@@ -51,7 +54,7 @@ internal object LabConsole {
             is TransportEvent.PeerSeen -> "Service seen · ${event.rssi} dBm$lockLabel"
             is TransportEvent.PeerReady -> {
                 current.update { it.copy(peers = it.peers + (event.peer to event)) }
-                "Ready · ${event.alias} · ${event.role.name.lowercase()} · MTU ${event.mtu} · chunk ${event.chunk}$lockLabel"
+                "Ready · link ${event.peer.value} · ${event.alias} · ${event.role.name.lowercase()} · MTU ${event.mtu} · chunk ${event.chunk}$lockLabel"
             }
             is TransportEvent.PeerLost -> {
                 val label = peerLabel(event.peer)

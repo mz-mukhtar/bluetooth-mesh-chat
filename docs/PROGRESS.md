@@ -12,7 +12,7 @@ Status: Phase 0 accepted. Phase 1 implementation, independent review, corrective
 | 0 | Docs and research prepared | Repository consistency checker passed | Not applicable | Accepted 2026-12-31 |
 | 1 | Implemented and corrected after review | APK `0.2-lab`, 64 JVM tests, lint and manifest checks passed | `0.2-lab` [screen-on retest passed](../tests/evidence/phase-01-retest-0.2.md) on A/B; offline, locked and other tests not run | Pending |
 | 2 | Router, journal, BLE extension (D27–28) | [78 host tests](../tests/evidence/phase-02-host.md) passed | Deferred | Pending |
-| 3 | Not started | Not run | Not run | Pending |
+| 3 | Encrypted diagnostic mesh, QR pins and receipts (D29–30) | Integrated verification in progress | Deferred | Pending |
 | 4 | Not started | Not run | Not run | Pending |
 | 5 | Not started | Not run | Not run | Pending |
 | 6 | Not started | Not run | Not run | Pending |
@@ -113,3 +113,7 @@ Organizer check: run `python3 scripts/check_repository.py`. This verifies file p
 - Known defects, risks, unresolved questions:
 - Next recommended action:
 - Gate state (implementation complete / automated pass / physical pass / owner accepted / blocked):
+
+## Combined sprint • 2027-01-01
+
+Phase 2 checkpoint `11b9111` implements the routing and persistence boundary with host fixture evidence. Phase 3 adds an encrypted service mode and QR exchange. The first integrated debug run passed 85 tests. SQLite fault injection, extended vectors, final verification and independent review follow the implementation checkpoint. The owner authorized this work while preserving all prior physical debt.

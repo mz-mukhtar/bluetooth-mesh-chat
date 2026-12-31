@@ -23,12 +23,16 @@ import org.offlinemesh.chat.ble.BleTransport
 import org.offlinemesh.core.FixtureKind
 import org.offlinemesh.core.PeerHandle
 import org.offlinemesh.core.Transport
+import org.offlinemesh.core.Profile
 import org.offlinemesh.core.TransportEvent
 import java.util.UUID
 
 internal class LabService : Service(), LabPlatform {
     private val handler = Handler(Looper.getMainLooper())
     private val controller = LabController(this)
+    private var secure = false
+    private var relay = false
+    private var mesh: MeshSession? = null
     private var watchingRadio = false
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -45,7 +49,11 @@ internal class LabService : Service(), LabPlatform {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            START -> controller.start()
+            START -> if (!LabConsole.state.value.active) {
+                secure = intent.getBooleanExtra(SECURE, false)
+                relay = secure && intent.getBooleanExtra(RELAY, false)
+                controller.start()
+            }
             STOP -> controller.halt("Stopped by user")
             SEND -> {
                 val peer = readPeer(intent)
@@ -100,10 +108,21 @@ internal class LabService : Service(), LabPlatform {
     override fun openSession(fatal: (String) -> Unit): Transport {
         val session = UUID.randomUUID()
         LabConsole.start(session.toString().take(8))
-        return BleTransport(this, session, { LabConsole.onEvent(it, screenOffAndLocked()) }, fatal)
+        val adapter = BleTransport(this, session, {
+            LabConsole.onEvent(it, screenOffAndLocked())
+            mesh?.event(it)
+        }, fatal, if (secure) Profile.SECURE else Profile.FIXTURE, { handle, bytes -> mesh?.receive(handle, bytes) })
+        if (secure) {
+            mesh = MeshSession(this, relay, adapter::sendMesh, fatal).also(LabConsole::mesh)
+        }
+        return adapter
     }
 
-    override fun closeSession() = LabConsole.stop()
+    override fun closeSession() {
+        mesh?.stop()
+        mesh = null
+        LabConsole.stop()
+    }
 
     override fun readyPeers(): Map<PeerHandle, TransportEvent.PeerReady> = LabConsole.state.value.peers
 
@@ -153,7 +172,8 @@ internal class LabService : Service(), LabPlatform {
         )
         return Notification.Builder(this, LAB_CHANNEL)
             .setSmallIcon(R.drawable.ic_ble_lab)
-            .setContentTitle("Bluetooth lab active")
+            .setContentTitle(if (secure) "Encrypted mesh test" else "Bluetooth lab active")
+            .setContentText(if (relay) "Relay enabled" else "Relay off")
             .setContentIntent(open)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
@@ -166,6 +186,8 @@ internal class LabService : Service(), LabPlatform {
         intent.getIntExtra(PEER, 0).takeIf { it > 0 }?.let(::PeerHandle)
 
     companion object {
+        const val SECURE = "secure"
+        const val RELAY = "relay"
         const val START = "lab.start"
         const val STOP = "lab.stop"
         const val SEND = "lab.send"

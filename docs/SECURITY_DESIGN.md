@@ -1,6 +1,6 @@
 # Security design and threat model
 
-Status: Phase 0 design, not a cryptographic audit. Security gate is Phase 3. Until then, only synthetic lab fixtures are permitted; there must be no UI path for real user messages sent unencrypted. Phase 3 must independently review library/API selection and freeze interoperable wire format. Use established primitives; do not implement elliptic curves, ciphers, AEAD, nonce management or ratchets yourself.
+Status: Phase 3 diagnostic implementation. Physical security inspection and owner gate pending. Until then, only synthetic lab fixtures are permitted; there must be no UI path for real user messages sent unencrypted. Phase 3 must independently review library/API selection and freeze interoperable wire format. Use established primitives; do not implement elliptic curves, ciphers, AEAD, nonce management or ratchets yourself.
 
 ## Trust boundaries and goals
 
@@ -8,7 +8,7 @@ Sender and intended recipient are endpoints. Every other phone, including truste
 
 Non-goals / explicit limits: anonymity or metadata confidentiality, traffic analysis resistance, global identity or real-name proof, guaranteed availability under malicious relays/jamming, compromise of a currently unlocked endpoint, fully tamper-proof hop count, secure deletion guarantees, forward secrecy in static-recipient-key v1. OS controls and endpoint/keyboard accessibility can affect actual confidentiality. This is not a safety-critical service or audited secure communication product.
 
-## Candidate v1 design (D11)
+## Design basis (D11)
 
 1. Generate distinct encryption and signing keypairs with a vetted compatible library, using secure randomness. Candidate Tink Java primitives: RFC 9180 HPKE suite X25519/HKDF-SHA256/AES-GCM (use an officially supported Tink key template; verify API and suite in P3) and an established signature primitive (Ed25519 candidate). Do not manually assemble shared secrets or nonces. Key types are proposals until verified on target Android versions with a pinned dependency; record library license, release, key format and security advisories. Tink hybrid encryption alone does not authenticate the sender.
 2. Canonical identity descriptor includes format version, encryption suite/public key, signature suite/public key with explicit length encoding. Routing identity = SHA-256 hash of the canonical descriptor (full 32 bytes, not Android ID, nickname or MAC). App-local alias is a display name, not identity. QR contains only public descriptor, fingerprint and optional nickname; never private keys. Verify QR in person or fingerprint out-of-band, pin exact keys. Verify contact descriptor consistency and checksum/fingerprint; reject unsupported algorithms, unsafe lengths, tampering. Contact changes require explicit re-verification; no auto overwrite or silent trust-on-first-use for private messages.
@@ -48,3 +48,35 @@ Non-goals / explicit limits: anonymity or metadata confidentiality, traffic anal
 - Reject bad signature, tampered headers or ciphertext, replay, unknown sender, forged receipt, oversized frames and inconsistent encoding; atomic inbox/receipt across restart.
 - Check persistent key wrapping and backup rules, local at-rest storage, lock/unlock behavior, identity after reinstall; don't clear actual device unless authorized.
 - Independent second-agent review plus owner gate; report remaining limitations. No claim this is suitable for sensitive real users without further security audit.
+
+## Implemented v1 secure profile
+
+The secure session accepts only HELLO mode 2. The service exposes a fixed 12-byte synthetic fixture and four numbered pin slots. An explicitly separate mode runs Phase 1 fixtures. Routing fixtures with clear bodies exist in test sources. Link and mesh greetings are unverified. Advertisements omit the device identity. Peers learn a persistent routing identifier during mesh greeting and can correlate it across sessions.
+
+### Keys and identity
+
+- Tink Android 1.24.0 generates independent no-prefix X25519 HPKE and Ed25519 keysets. Use Tink HybridEncrypt/HybridDecrypt with DHKEM_X25519_HKDF_SHA256, HKDF_SHA256 and AES_256_GCM. PublicKeySign/PublicKeyVerify use raw Ed25519 signatures. The exact API choices were compiled and exercised on the host. Android execution remains due. [Hybrid encryption](https://developers.google.com/tink/hybrid), [key types](https://developers.google.com/tink/supported-key-types), [signatures](https://developers.google.com/tink/digital-signature), [Java and Android setup](https://developers.google.com/tink/setup/java).
+- Descriptor = 01 01 20 (version, encryption suite, byte length), raw 32-byte X25519 public key, 01 20 (signature suite, byte length), raw 32-byte Ed25519 public key. Routing ID = SHA-256(descriptor). QR is ASCII `OM1.` + unpadded base64url(descriptor || ID), exactly 139 characters. Reconstruct and compare the complete encoding. Public keys use typed library constructors. A library encryption probe checks recipient key usability. No generic keyset import from QR.
+- The digest detects corruption. In-person verification binds the full 64-hex-digit fingerprint to the intended device. Scan in each direction. Replacing a slot requires explicit re-verification and a matching prior pin. No automatic mapping of old ciphertext to new keys. Existing envelopes retain the original destination and prior signatures will fail verification after replacement. No recovery after loss of private keys.
+
+### Authenticated data
+
+Use the exact header H from [the mesh profile](MESH_PROTOCOL.md#implemented-mesh-profile-v1-d27). HPKE plaintext is the kind byte followed by valid UTF-8 (1–1024 bytes) or a 48-byte receipt. Context is ASCII `OfflineMesh/HPKE/v1` || H. Sign ASCII `OfflineMesh/Signature/v1` || u16be(100) || H || u16be(ciphertext length) || ciphertext. No terminators. Verify with the pinned origin key before decryption. Verify the inner kind, schema, and for receipts the reversed endpoints, undelivered live text ID and digest. Commit the delivered flag and receipt replay marker together. All randomness for keys, HPKE and message IDs comes from Tink or SecureRandom.
+
+Reference vector in SecurityTest uses ID bytes 00…0f, origin 11 repeated 32 times, destination 22 repeated 32 times (hex), creation 1000 ms, lifetime 86400000, budget 6, secure text. For signing-input encoding only use stand-in ciphertext 010203. SHA-256 digests are:
+
+| Bytes | Digest |
+|---|---|
+| H | `65ad3c21b583d8e02e842956f6f8ec0540de55945e9e0fb6f3720c738b48cc22` |
+| Context | `b8b45018ad5056de7cabd1e35c18a550dfef147741944de39809f73be8ee36fe` |
+| Signing input | `1309832007b37983630f627b11262bba09efb16f6e9a112b91f4c74f68496b58` |
+
+### Storage and limits
+
+Tink AndroidKeystoreKmsClient supplies an Android Keystore wrapping AEAD. TinkProtoKeysetFormat encrypts each keyset with purpose-specific associated data. A separate Tink AES256_GCM keyset encrypts pin records, history, replay/queue records and clock with record-specific associated data. SQLite indexes expose random message IDs, record sizes, presence and ordering. The database lives in credential-protected noBackupFilesDir. Backup is disabled and extraction rules exclude app data. A missing or unreadable initialized keyset halts the mesh. No authentication prompt is required after first unlock. Software key material and endpoint contents exist in process memory while in use. Hardware backing, OEM transfer behavior, screen lock and invalidation require device verification. [Android Keystore](https://developer.android.com/privacy-and-security/keystore), [backup controls](https://developer.android.com/identity/data/autobackup), [Tink key management](https://developers.google.com/tink/key-management-overview).
+
+History here is bounded to active test entries. Relays retain encrypted bodies only. Signatures expose transferable evidence of origin, headers expose metadata and static recipient keys provide **no forward secrecy**. Later compromise may expose previously captured traffic. No sensitive personal use or release is authorized.
+
+### Dependency review • 2027-01-01
+
+Pinned Maven artifacts and POM licenses checked. Tink Android 1.24.0 and ZXing core 3.6.0 use Apache-2.0. Their upstream advisory pages listed no published advisories during this review. This check covers those project feeds and leaves ongoing and transitive review open. CameraX camera2/lifecycle/view 1.4.2 (Apache-2.0) support in-process preview and analysis, with optional camera permission. The QR decoder receives the luminance plane locally. Robolectric 4.18.1 is test-only. [Tink releases](https://github.com/tink-crypto/tink-java/releases), [Tink advisories](https://github.com/tink-crypto/tink-java/security/advisories), [ZXing releases](https://github.com/zxing/zxing/releases), [ZXing license](https://github.com/zxing/zxing/blob/master/LICENSE), [ZXing advisories](https://github.com/zxing/zxing/security/advisories), [CameraX](https://developer.android.com/jetpack/androidx/releases/camera), [Robolectric](https://github.com/robolectric/robolectric/releases).

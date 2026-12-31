@@ -202,7 +202,7 @@ class Router(
     fun disconnected(peer: Id) { flights.remove(peer) }
 
     /** Reserve one attempt durably before handing any bytes to the adapter. */
-    fun next(neighbors: List<Neighbor>): Send? {
+    fun next(neighbors: List<Neighbor>, paused: Set<Id> = emptySet()): Send? {
         require(neighbors.size <= 4)
         val ready = neighbors.associateBy { it.node }
         for (direct in listOf(true, false)) {
@@ -216,7 +216,7 @@ class Router(
                 if (!direct && (row.hops + 1 >= h.maxLinks || (target != null && attempt(row, target, true) != null))) continue
                 val candidates = if (direct) listOfNotNull(target) else neighbors
                 for (peer in candidates) {
-                    if (peer.node in flights || peer.node == h.origin || peer.node == row.previous ||
+                    if (peer.node in paused || peer.node in flights || peer.node == h.origin || peer.node == row.previous ||
                         (!direct && (!peer.relay || peer.node == h.destination))) continue
                     val attempt = attempt(row, peer, direct) ?: continue
                     commit(listOf(row.copy(attempts = row.attempts + (peer.node to attempt))))

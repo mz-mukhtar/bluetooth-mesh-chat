@@ -42,3 +42,6 @@ See RESEARCH.md for sources and RISKS_AND_OPEN_QUESTIONS.md for pending decision
 
 - D27 implements D09/D10 using one-ID inventory pages, direct push, distinct mesh and fixture modes, and an immutable binary envelope. Keep the tested GATT adapter and chunk protocol.
 - D28 uses platform SQLite transactions with a tagged, single-key journal. The shared key prevents duplicate IDs across boxes and the bounded working set permits atomic inbox and receipt updates without an ORM or schema compiler.
+
+- D29 implements D11 with pinned Tink Android HPKE X25519/HKDF-SHA256/AES-256-GCM and independent Ed25519, no output prefixes. Canonical descriptor and receipt rules are in [security design](SECURITY_DESIGN.md).
+- D30 uses Keystore-wrapped Tink keysets, per-record AEAD and an app-private SQLite database. A user-started secure session selects relay on/off until Stop. Only direct fixture lab mode enables legacy lock tests. A new connection starts an encounter while destination cooldowns and total attempts survive reconnect.

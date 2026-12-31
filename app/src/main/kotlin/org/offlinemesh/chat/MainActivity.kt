@@ -77,9 +77,9 @@ class MainActivity : ComponentActivity() {
         access = inspectLabAccess(this)
     }
 
-    private fun enableLab() {
+    private fun enableLab(secure: Boolean, relay: Boolean) {
         refresh()
-        if (access.blocker == null) command(LabService.START)
+        if (access.blocker == null) command(LabService.START, secure = secure, relay = relay)
     }
 
     private fun requestAccess() {
@@ -102,8 +102,12 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
     }
 
-    private fun command(action: String, peer: PeerHandle? = null, kind: FixtureKind? = null, mode: LockMode? = null) {
+    private fun command(
+        action: String, peer: PeerHandle? = null, kind: FixtureKind? = null, mode: LockMode? = null,
+        secure: Boolean = false, relay: Boolean = false,
+    ) {
         val intent = Intent(this, LabService::class.java).setAction(action)
+        intent.putExtra(LabService.SECURE, secure).putExtra(LabService.RELAY, relay)
         peer?.let { intent.putExtra(LabService.PEER, it.value) }
         kind?.let { intent.putExtra(LabService.KIND, it.ordinal) }
         mode?.let { intent.putExtra(LabService.MODE, it.ordinal) }
@@ -125,7 +129,7 @@ class MainActivity : ComponentActivity() {
 private fun LabScreen(
     state: LabState,
     access: LabAccess,
-    start: () -> Unit,
+    start: (Boolean, Boolean) -> Unit,
     stop: () -> Unit,
     requestAccess: () -> Unit,
     openSettings: () -> Unit,
@@ -142,7 +146,8 @@ private fun LabScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Bluetooth Mesh Lab", style = MaterialTheme.typography.headlineMedium)
-                    Text("Insecure lab mode · Synthetic fixtures only", color = MaterialTheme.colorScheme.error)
+                    Text("Synthetic fixtures only · Security review pending", color = MaterialTheme.colorScheme.error)
+                    if (state.active && state.mesh == null) Text("Insecure direct lab")
                     state.alias?.let { Text("Session $it", fontFamily = FontFamily.Monospace) }
                 }
             }
@@ -154,7 +159,9 @@ private fun LabScreen(
                         if (state.active) {
                             Button(onClick = stop) { Text("Stop Bluetooth lab") }
                         } else if (access.blocker == null) {
-                            Button(onClick = start) { Text("Enable Bluetooth lab") }
+                            Button(onClick = { start(true, false) }) { Text("Start encrypted mesh · Relay off") }
+                            OutlinedButton(onClick = { start(true, true) }) { Text("Start encrypted mesh + relay") }
+                            TextButton(onClick = { start(false, false) }) { Text("Enable insecure direct lab") }
                         } else {
                             Text(access.blocker)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -166,6 +173,7 @@ private fun LabScreen(
                 }
             }
             if (state.active) {
+                state.mesh?.let { mesh -> item { MeshPanel(mesh) } }
                 item {
                     Text("Direct peers", style = MaterialTheme.typography.titleLarge)
                     if (state.peers.isEmpty()) Text("Waiting for a ready BLE connection")
@@ -175,12 +183,12 @@ private fun LabScreen(
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Peer ${peer.alias}", style = MaterialTheme.typography.titleMedium)
                             Text("${peer.role.name.lowercase()} · MTU ${peer.mtu} · chunk ${peer.chunk} · Ready")
-                            for (kind in FixtureKind.entries) {
+                            if (state.mesh == null) for (kind in FixtureKind.entries) {
                                 OutlinedButton(onClick = { send(peer.peer, kind) }) {
                                     Text("Send ${kind.label} · ${kind.size} B")
                                 }
                             }
-                            if (state.lockRun == null) {
+                            if (state.mesh == null && state.lockRun == null) {
                                 for (mode in LockMode.entries) {
                                     TextButton(onClick = { arm(peer.peer, mode) }) { Text("Locked test · ${mode.label}") }
                                 }
@@ -188,7 +196,7 @@ private fun LabScreen(
                         }
                     }
                 }
-                item {
+                if (state.mesh == null) item {
                     if (state.lockRun != null) {
                         Text(state.lockRun)
                         TextButton(onClick = cancel) { Text("Cancel locked test") }

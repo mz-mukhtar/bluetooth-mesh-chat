@@ -82,6 +82,36 @@ class RouterTest {
         return Transfer(a.entries.last().envelope!!, hops, 0)
     }
 
+    @Test fun pausedDirectPeerStillHasPriority() {
+        net.send()
+        val peers = listOf(net.neighbor(1), net.neighbor(2))
+        assertNull(a.next(peers, setOf(net.node(2))))
+        assertEquals(net.node(2), a.next(peers)!!.to)
+    }
+
+    @Test fun unconfirmedDirectCommitAllowsFallbackAfterTimeout() {
+        val f = frame()
+        a.next(listOf(net.neighbor(2)))
+        a.receive(net.node(2), Commit(f.envelope.header.id, f.envelope.digest))
+        assertNull(a.next(listOf(net.neighbor(1))))
+        assertFalse(a.entries.single().delivered)
+        net.advance(30_001)
+        net.run(0 to 1, 1 to 2)
+        assertTrue(a.entries.first().delivered)
+    }
+
+    @Test fun boundedDistinctPeersReserveDirectSlot() {
+        net.send()
+        repeat(15) {
+            val peer = Neighbor(LabNode(10 + it).identity, UUID(0, 1), true)
+            assertTrue(a.next(listOf(peer))?.frame is Offer)
+            a.disconnected(peer.node)
+        }
+        assertNull(a.next(listOf(net.neighbor(1))))
+        assertTrue(a.next(listOf(net.neighbor(2)))?.frame is Transfer)
+        assertEquals(16, a.entries.single().attempts.size)
+    }
+
     @Test fun directBeforeRelay() {
         net.send()
         net.run(0 to 1, 1 to 2, 0 to 2)
