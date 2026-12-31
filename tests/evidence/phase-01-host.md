@@ -1,5 +1,7 @@
 # Test run P1-HOST-20261231
 
+Later changes and a newer APK are recorded in [the corrective run](phase-01-corrective.md). The results below describe the original build.
+
 - Date/time/timezone: 2026-12-31, Africa/Addis_Ababa (UTC+03).
 - Agent/operator: Codex.
 - Phase / test IDs: P1, host portions of T01/T02 and JVM fixtures relevant to T04/T06/T08.

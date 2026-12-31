@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
                     state, access, ::enableLab, { command(LabService.STOP) },
                     ::requestAccess, ::openSettings,
                     { peer, kind -> command(LabService.SEND, peer, kind) },
-                    { command(LabService.ARM, it) },
+                    { peer, mode -> command(LabService.ARM, peer, mode = mode) },
                     { command(LabService.CANCEL) },
                 )
             }
@@ -102,12 +102,15 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
     }
 
-    private fun command(action: String, peer: PeerHandle? = null, kind: FixtureKind? = null) {
+    private fun command(action: String, peer: PeerHandle? = null, kind: FixtureKind? = null, mode: LockMode? = null) {
         val intent = Intent(this, LabService::class.java).setAction(action)
         peer?.let { intent.putExtra(LabService.PEER, it.value) }
         kind?.let { intent.putExtra(LabService.KIND, it.ordinal) }
+        mode?.let { intent.putExtra(LabService.MODE, it.ordinal) }
         try {
-            if (action == LabService.START) startForegroundService(intent) else startService(intent)
+            // This screen is visible, so startService is allowed. The service then enters the foreground
+            // itself and can still stop safely if that fails. startForegroundService would crash the app.
+            startService(intent)
         } catch (_: SecurityException) {
             LabConsole.note("Android blocked the lab command · check permissions")
             refresh()
@@ -127,7 +130,7 @@ private fun LabScreen(
     requestAccess: () -> Unit,
     openSettings: () -> Unit,
     send: (PeerHandle, FixtureKind) -> Unit,
-    arm: (PeerHandle?) -> Unit,
+    arm: (PeerHandle?, LockMode) -> Unit,
     cancel: () -> Unit,
 ) {
     Scaffold { insets ->
@@ -178,7 +181,9 @@ private fun LabScreen(
                                 }
                             }
                             if (state.lockRun == null) {
-                                TextButton(onClick = { arm(peer.peer) }) { Text("Arm locked test for this peer") }
+                                for (mode in LockMode.entries) {
+                                    TextButton(onClick = { arm(peer.peer, mode) }) { Text("Locked test · ${mode.label}") }
+                                }
                             }
                         }
                     }
@@ -188,7 +193,16 @@ private fun LabScreen(
                         Text(state.lockRun)
                         TextButton(onClick = cancel) { Text("Cancel locked test") }
                     } else if (state.peers.isEmpty()) {
-                        OutlinedButton(onClick = { arm(null) }) { Text("Arm locked test for next peer") }
+                        for (mode in LockMode.entries) {
+                            OutlinedButton(onClick = { arm(null, mode) }) { Text("Next peer test · ${mode.label}") }
+                        }
+                    }
+                    if (state.lockRun == null) {
+                        Text(
+                            "Natural sleep holds no wake lock, so slots can be late or missed while the phone sleeps. " +
+                                "Wake-lock assisted keeps the CPU awake for this test, up to 12 minutes.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
             }

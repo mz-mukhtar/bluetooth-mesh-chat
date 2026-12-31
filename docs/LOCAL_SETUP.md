@@ -26,7 +26,8 @@ python3 scripts/check_repository.py
 ```
 
 The APK is at `app/build/outputs/apk/debug/app-debug.apk`. Expect Nearby
-Bluetooth, notifications and connected-device foreground service permissions.
+Bluetooth, notifications, connected-device foreground service and wake lock
+permissions. The wake lock is used only by a wake-lock assisted locked test.
 Check that Android's merged manifest contains no `INTERNET` permission.
 
 ## Physical phones

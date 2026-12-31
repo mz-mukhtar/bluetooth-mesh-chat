@@ -35,7 +35,7 @@ import org.offlinemesh.core.LinkRole
 import org.offlinemesh.core.PeerHandle
 import org.offlinemesh.core.Transport
 import org.offlinemesh.core.TransportEvent
-import org.offlinemesh.core.preferredRole
+import org.offlinemesh.core.replacesExisting
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -269,7 +269,7 @@ internal class BleTransport(
             it !== link && it.phase == Phase.READY && it.wire?.peer == peer
         }
         if (duplicate != null) {
-            if (link.role == duplicate.role || link.role != preferredRole(session, peer)) {
+            if (!replacesExisting(link.role, duplicate.role, session, peer)) {
                 drop(link, "Closed duplicate link")
                 return
             }
@@ -277,7 +277,7 @@ internal class BleTransport(
         }
         advance(link, Phase.READY)
         backoffs.remove(link.device)
-        event(TransportEvent.PeerReady(link.handle, peer.toString().take(8), link.role, link.mtu))
+        event(TransportEvent.PeerReady(link.handle, peer, link.role, link.mtu))
     }
 
     private fun pump(link: Link) {

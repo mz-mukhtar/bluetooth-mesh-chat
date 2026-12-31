@@ -26,6 +26,10 @@ class FixtureLedger {
 fun preferredRole(local: UUID, peer: UUID): LinkRole =
     if (local.toString() < peer.toString()) LinkRole.CENTRAL else LinkRole.PERIPHERAL
 
+/** With two links to one peer, true if [newer] should replace the ready [existing] one. */
+fun replacesExisting(newer: LinkRole, existing: LinkRole, local: UUID, peer: UUID): Boolean =
+    newer != existing && newer == preferredRole(local, peer)
+
 /** One serialized connection. Its owner starts one platform operation per [nextPacket] result. */
 class LabLink(
     private val local: UUID,

@@ -51,6 +51,12 @@ See TEST_PLAN.md for metrics and provisional thresholds; use ../tests/evidence/T
 
 ## Phase 1 phone procedure
 
+Before the recorded runs, do a two-phone screen-on smoke check for open risks
+K16–K18 in the [risk register](RISKS_AND_OPEN_QUESTIONS.md): wait 30 s after
+connecting and look for `wait_cccd` timeouts, stop and restart one lab while
+watching the other, keep the link up for 2–3 minutes and count duplicate-link
+closes, and turn Bluetooth off and on once.
+
 Use the same [debug APK](LOCAL_SETUP.md) on the three consenting phones.
 Record exact OS/API, model, app build, notification permission, power settings
 and alias. Use the [run template](../tests/evidence/TEMPLATE.md). Collect sanitized
@@ -78,18 +84,28 @@ events before starting the next lab session, which clears the previous events.
    Restore settings, explicitly enable again, then move peers out of range and
    back. Record disconnect, resource cleanup, reconnect and any timeout.
 5. **T07 existing link.** Set a device screen lock on both participating test
-   phones if already authorized. With both ready, arm the locked test for a
-   peer on the sender and lock both phones within two minutes. Leave them
-   locked for 10–15 minutes. The sender has five slots at two-minute intervals.
-   After unlocking, collect the slot state, fixture/acceptance events, and
-   matching receiver events. Repeat with roles reversed. Note display and
-   keyguard state and foreground notification visibility.
+   phones if already authorized. Disconnect USB and chargers, since a powered
+   phone may never suspend. With both ready, arm a locked test for a peer on the
+   sender and lock both phones within two minutes. Leave them locked for 10–15
+   minutes. The sender has five slots at two-minute intervals. Run each
+   direction in both modes and report them separately:
+   - **Natural sleep:** no wake lock. Each slot line shows the CPU sleep time
+     since arming. A missed slot means the timer ran late, not that BLE failed.
+     A run showing 0 s asleep says nothing about sleeping behavior.
+   - **Wake-lock assisted:** the sender's CPU stays awake, so timed sends can be
+     evaluated. The receiver holds no wake lock. This is not evidence that a
+     sleeping sender can transmit.
+
+   Also send by hand from an unlocked phone to a locked, sleeping one. After
+   unlocking, collect slot lines, fixture/acceptance events and matching
+   receiver events. Note display and keyguard state and notification visibility.
 6. **T07 new discovery.** Start with no ready peer, both labs active and phones
-   physically out of range. Arm the next-peer test on the sender, lock both,
-   then bring them near before the first slot. Collect new scan/ready events,
-   timestamps, and at least five locked transfers for the case. Repeat with
-   roles reversed. Record skipped slots or late timers and repeat a controlled
-   run where needed. An ordinary timer can be delayed by device sleep.
+   physically out of range. Arm a next-peer test on the sender, lock both, then
+   bring them near before the first slot. Collect new scan/ready events,
+   timestamps, the time since lab start, and at least five locked transfers for
+   the case. Repeat with roles reversed and in both modes. If the link drops and
+   the same peer returns, later slots use the new link. A peer that restarts its
+   lab counts as a new peer and needs a new run.
 7. **T08.** Stop from the app, then repeat with Stop in the foreground
    notification. Confirm the notification is removed and the other phone loses
    the connection. Keep observing past the reconnect window and confirm the

@@ -1,6 +1,6 @@
 # Architecture baseline
 
-Status: overall design baseline, with the Phase 1 implementation boundary described below. Goals R01–R20 and decisions D01–D19.
+Status: overall design baseline, with the Phase 1 implementation boundary described below. Goals R01–R20 and decisions D01–D21.
 
 ## Component model
 
@@ -87,3 +87,9 @@ fixture verification and link state. A user-started connected-device service own
 the adapter and its in-memory diagnostics. UI and radio callbacks are serialized
 on the main looper. The Compose UI offers fixed fixtures and a bounded, explicit
 locked-screen test run. Notification visibility is a lab prerequisite on API 33+.
+
+Session lifecycle and the locked test live in `LabController` and `LockTest`,
+which have no Android imports and run in app JVM tests. `LabService` supplies the
+platform side: foreground state, adapter state broadcasts, clocks, timers and
+the optional wake lock (D20, D21). A locked test identifies its target by session
+UUID; link handles are valid only for one connection.

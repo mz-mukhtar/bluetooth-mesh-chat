@@ -1,5 +1,7 @@
 package org.offlinemesh.core
 
+import java.util.UUID
+
 @JvmInline
 value class PeerHandle(val value: Int)
 
@@ -11,10 +13,13 @@ sealed interface TransportEvent {
     data class PeerSeen(val rssi: Int) : TransportEvent
     data class PeerReady(
         val peer: PeerHandle,
-        val alias: String,
+        /** The peer's unverified per-start UUID. It stays the same across reconnects; [peer] does not. */
+        val session: UUID,
         val role: LinkRole,
         val mtu: Int,
-    ) : TransportEvent
+    ) : TransportEvent {
+        val alias: String get() = session.toString().take(8)
+    }
     data class PeerLost(val peer: PeerHandle) : TransportEvent
     data class FrameReceived(val peer: PeerHandle, val fixture: LabFixture) : TransportEvent
     data class LinkAccepted(val peer: PeerHandle, val number: Int, val elapsedMs: Long) : TransportEvent

@@ -3,6 +3,7 @@
 - Date: 2026-12-31.
 - Reviewer: Claude Code, separate from the Codex implementation.
 - Reviewed state: the uncommitted Phase 1 working tree on top of `1e896ba`. Line numbers below refer to that state, which is preserved in the Phase 1 checkpoint commit.
+- This is the report as delivered. Later dispositions are in [the corrective run record](phase-01-corrective.md).
 
 **Recommendation:** ready for an exploratory screen-on smoke test on two phones, but not for the T07/T08 acceptance runs. Fix H3, H4 and M1 first, and use the smoke test to settle H1 and H2.
 
