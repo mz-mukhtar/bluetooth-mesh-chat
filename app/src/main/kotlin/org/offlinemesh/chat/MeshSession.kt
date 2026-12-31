@@ -20,6 +20,7 @@ internal data class MeshView(
     val pins: Map<Int, Contact>,
     val names: Map<Int, String>,
     val messages: List<ConversationItem>,
+    val neighbors: Int,
     val summary: String,
     val recent: List<String>,
 )
@@ -31,6 +32,7 @@ internal data class ConversationItem(
     val created: Long,
     val outgoing: Boolean,
     val state: String,
+    val restingState: String,
 )
 
 internal fun messageState(row: Entry, now: Long, active: Set<Id> = emptySet()): String = when {
@@ -51,8 +53,22 @@ internal fun conversationItems(rows: List<Entry>, self: Id, now: Long,
             val outgoing = header.origin == self
             ConversationItem(row.id, if (outgoing) header.destination else header.origin,
                 checkNotNull(row.history).bytes().decodeToString(), header.created, outgoing,
-                if (outgoing) messageState(row, now, active) else "Received")
+                if (outgoing) messageState(row, now, active) else "Received",
+                if (outgoing) messageState(row, now) else "Received")
         }.distinctBy { it.id }.sortedByDescending { it.created }.take(120).toList()
+
+internal fun stoppedView(view: MeshView): MeshView = view.copy(
+    messages = view.messages.map { item -> item.copy(state = item.restingState) },
+    neighbors = 0, summary = "Mesh stopped", recent = emptyList(),
+)
+
+internal fun conversationRows(live: List<Entry>, archived: List<Entry>): List<Entry> {
+    val current = live.associateBy(Entry::id)
+    val saved = archived.map { row ->
+        current[row.id]?.takeIf { it.envelope != null }?.copy(history = row.history) ?: row
+    }
+    return saved + live.filter { it.history != null && saved.none { item -> item.id == it.id } }
+}
 
 private fun Id.tag() = Id.digest(bytes()).fingerprint().take(8)
 
@@ -147,28 +163,32 @@ internal class MeshSession(
         if (!queue.trySend(task).isSuccess && job.isActive) fatal("Mesh busy · restart to resume")
     }
 
-    fun pin(slot: Int, contact: Contact, previous: Id?) = submit {
-        try {
+    fun pin(slot: Int, contact: Contact, previous: Id?, result: (Boolean) -> Unit = {}) = submit {
+        val saved = try {
             database.transaction { vault.pin(slot, contact, previous) }
             LabConsole.note("Contact $slot verified")
+            show()
+            true
         } catch (_: IllegalArgumentException) {
             LabConsole.note("Pin rejected · check contact and scan again")
+            false
         }
+        withContext(Dispatchers.Main) { result(saved) }
     }
 
     fun rename(slot: Int, name: String) = submit {
-        runCatching { vault.rename(slot, name.trim()) }
-            .onFailure { LabConsole.note("Contact name rejected") }
+        try { vault.rename(slot, name.trim()) }
+        catch (_: IllegalArgumentException) { LabConsole.note("Contact name rejected") }
     }
 
     fun renameSelf(name: String) = submit {
-        runCatching { vault.renameSelf(name.trim()) }
-            .onFailure { LabConsole.note("Display name rejected") }
+        try { vault.renameSelf(name.trim()) }
+        catch (_: IllegalArgumentException) { LabConsole.note("Display name rejected") }
     }
 
     fun remove(slot: Int, expected: Id) = submit {
-        runCatching { database.transaction { vault.remove(slot, expected) } }
-            .onFailure { LabConsole.note("Contact removal failed") }
+        try { database.transaction { vault.remove(slot, expected) } }
+        catch (_: IllegalArgumentException) { LabConsole.note("Contact removal rejected") }
     }
 
     fun clearHistory() = submit {
@@ -306,14 +326,10 @@ internal class MeshSession(
             }
             "${row.id.tag()} · $status"
         }
-        val live = rows.associateBy { it.id }
-        val archived = journal.history(120).map { saved ->
-            live[saved.id]?.copy(history = saved.history) ?: saved
-        }
-        val missing = rows.filter { it.history != null && archived.none { saved -> saved.id == it.id } }
+        val history = conversationRows(rows, journal.history(120))
         view.value = MeshView(vault.endpoint.self, vault.localName, vault.endpoint.contacts, vault.names.toMap(),
-            conversationItems(archived + missing, vault.endpoint.identity, System.currentTimeMillis(),
-                router.activeTransfers), summary, recent)
+            conversationItems(history, vault.endpoint.identity, System.currentTimeMillis(),
+                router.activeTransfers), peers.size, summary, recent)
         MeshStorage.last.value = view.value
     }
 }

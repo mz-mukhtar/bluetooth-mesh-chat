@@ -17,7 +17,7 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@drawable/ic_ble_lab"
-        android:label="Bluetooth Mesh Lab"
+        android:label="Mesh Chat"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>

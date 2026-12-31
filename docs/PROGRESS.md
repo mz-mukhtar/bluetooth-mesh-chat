@@ -16,7 +16,7 @@ Phase 1 baseline status: Phase 0 accepted. Phase 1 implementation, independent r
 | 2 | Router, journal, BLE extension (D27–28) | [78 host tests](../tests/evidence/phase-02-host.md) passed | Deferred | Pending |
 | 3 | Encrypted diagnostic mesh, QR pins and receipts (D29–30) | [98 integrated tests and independent source recheck](../tests/evidence/phase-03-host.md) passed | Deferred | Pending |
 | 4 | Software lifecycle checkpoint | [100 JVM tests, build and lint passed](../tests/evidence/phase-04-host.md) | NOT RUN, third device unavailable | Pending |
-| 5 | Messaging prototype and protected history | [103 JVM tests, build and lint passed](../tests/evidence/phase-05-host.md) | NOT RUN, third device unavailable | Pending |
+| 5 | Messaging prototype and protected history; [independent findings corrected](../tests/evidence/phase-45-independent-review.md) | [103 JVM tests, build and lint passed](../tests/evidence/phase-05-host.md) | NOT RUN, third device unavailable | Pending |
 | 6 | Not started | Not run | Not run | Pending |
 | 7 | Not started | Not run | Not run | Pending |
 | 8 | Deferred | Not run | Not run | Pending |

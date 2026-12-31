@@ -10,6 +10,8 @@ D32 retains four existing verified pin slots and adds encrypted local names. The
 
 D33 keeps a hard-coded fixed synthetic message policy at the secure session boundary in the current development build. The conversation composer accepts drafts, but only `fixture-0001` can be submitted over BLE. Enabling personal text requires a later owner-approved code change after security acceptance. Diagnostic insecure fixtures remain in a separate profile.
 
+D34 keeps contact, identity-name and history controls available while radio service is stopped. Offline edits take the same single-writer mutex and Keystore-protected SQLite path as the running service. A successful QR pin is reflected in the durable view before the UI clears its candidate; unexpected transaction failures stop the secure actor. Archived history remains visible after live rows become replay tombstones. Stop removes transient Sending labels using the last durable status.
+
 Baseline 2026-12-31. "Established" reflects owner direction; "proposed baseline" is a reasoned default to use for planning, pending owner confirmation and actual device evidence; "deferred" requires a later decision. Significant changes require an ADR and owner approval.
 
 | ID | Status | Decision and rationale |

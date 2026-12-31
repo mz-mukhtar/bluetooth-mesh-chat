@@ -1,5 +1,7 @@
 package org.offlinemesh.chat
 
+import com.google.crypto.tink.KeysetHandle
+import com.google.crypto.tink.RegistryConfiguration
 import org.junit.Assert.*
 import org.junit.Test
 import org.offlinemesh.core.*
@@ -21,5 +23,15 @@ class ConversationStateTest {
         assertEquals("Delivered", messageState(accepted.copy(delivered = true), 2000))
         assertEquals("Expired", messageState(row.copy(box = Box.SEEN), 12_000))
         assertEquals(1, conversationItems(listOf(row, row), origin, 2000).size)
+        assertEquals("Expired", conversationItems(
+            conversationRows(listOf(row.tombstone()), listOf(row)), origin, 12_000,
+        ).single().state)
+        val sending = conversationItems(listOf(accepted), origin, 2000, setOf(row.id)).single()
+        assertEquals("Sending", sending.state)
+        val self = SecureEndpoint(KeysetHandle.generateNew(Suite.hpke, RegistryConfiguration.get()),
+            KeysetHandle.generateNew(Suite.signing, RegistryConfiguration.get())).self
+        assertEquals("Forwarded", stoppedView(MeshView(
+            self, "", emptyMap(), emptyMap(), listOf(sending), 1, "", emptyList(),
+        )).messages.single().state)
     }
 }

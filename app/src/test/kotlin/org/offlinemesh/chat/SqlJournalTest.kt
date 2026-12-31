@@ -14,6 +14,36 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], manifest = Config.NONE)
 class SqlJournalTest {
+    @Test fun offlineContactEditsRetainIdentityAndPinsWithoutRadioSession() {
+        val context = RuntimeEnvironment.getApplication()
+        val master = KeysetHandle.generateNew(Suite.storage, RegistryConfiguration.get()).primitive<Aead>()
+        val contact = SecureEndpoint(
+            KeysetHandle.generateNew(Suite.hpke, RegistryConfiguration.get()),
+            KeysetHandle.generateNew(Suite.signing, RegistryConfiguration.get()),
+        ).self
+        val filename = "test-offline-contacts.db"
+        val self = MeshDatabase(context, filename).use { db ->
+            val vault = Vault(master, true, db::get, db::put)
+            db.transaction { vault.pin(1, contact, null) }
+            vault.rename(1, "Nearby friend")
+            vault.renameSelf("Local device")
+            vault.endpoint.identity
+        }
+        MeshDatabase(context, filename).use { db ->
+            val vault = Vault(master, false, db::get, db::put)
+            assertEquals(self, vault.endpoint.identity)
+            assertEquals(contact.id, vault.endpoint.contacts[1]?.id)
+            assertEquals("Nearby friend", vault.names[1])
+            assertEquals("Local device", vault.localName)
+            db.transaction { vault.remove(1, contact.id) }
+        }
+        MeshDatabase(context, filename).use { db ->
+            val vault = Vault(master, false, db::get, db::put)
+            assertEquals(self, vault.endpoint.identity)
+            assertTrue(vault.endpoint.contacts.isEmpty())
+        }
+    }
+
     @Test fun migratesVersionOneHistoryAndKeepsItAfterQueueExpiry() {
         val context = RuntimeEnvironment.getApplication()
         val master = KeysetHandle.generateNew(Suite.storage, RegistryConfiguration.get()).primitive<Aead>()
@@ -48,6 +78,18 @@ class SqlJournalTest {
             router.tick(1000 + Limits.LIFE, 0)
             assertEquals(Box.SEEN, router.entries.single().box)
             assertEquals("fixture-0001", journal.history(120).single().history!!.bytes().decodeToString())
+            val visible = conversationItems(conversationRows(router.entries, journal.history(120)),
+                vault.endpoint.identity, 1000 + Limits.LIFE)
+            assertEquals(1, visible.size)
+            assertEquals("Received", visible.single().state)
+        }
+        MeshDatabase(context, filename).use { db ->
+            val journal = SqlJournal(db, vault.protection)
+            val restored = conversationItems(conversationRows(journal.load().second, journal.history(120)),
+                vault.endpoint.identity, 1000 + Limits.LIFE)
+            assertEquals(1, restored.size)
+            assertEquals("Received", restored.single().state)
+            val router = Router(vault.endpoint, journal, true)
             router.clearLocalHistory()
             assertTrue(journal.history(120).isEmpty())
             assertNull(journal.load().second.single().history)

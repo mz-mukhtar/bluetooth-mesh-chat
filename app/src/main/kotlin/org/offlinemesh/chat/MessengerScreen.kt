@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import org.offlinemesh.core.Id
 import java.text.DateFormat
 import java.util.Date
@@ -61,8 +62,11 @@ internal fun MessengerScreen(
                         Text(if (contactSlot != 0) view?.names?.get(contactSlot) ?: "Contact $contactSlot"
                             else if (tab == "Diagnostics") "Diagnostics" else "Mesh Chat",
                             style = MaterialTheme.typography.headlineSmall)
-                        Text(if (lab.active) "Mesh active · relay ${if (lab.mesh?.relay == true) "on" else "off"}"
-                            else "Mesh stopped", style = MaterialTheme.typography.bodySmall)
+                        Text(when {
+                            lab.mesh != null -> "Mesh active · relay ${if (lab.mesh.relay) "on" else "off"}"
+                            lab.active -> "Insecure direct lab active"
+                            else -> "Mesh stopped"
+                        }, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             },
@@ -111,6 +115,7 @@ private fun ChatsScreen(
             when {
                 error != null -> Text(error, color = MaterialTheme.colorScheme.error)
                 view == null -> CircularProgressIndicator()
+                lab.active && lab.mesh == null -> Text("Insecure direct lab is active. Stop it in Diagnostics before starting secure mesh.")
                 !lab.active && access.blocker != null -> {
                     Text(access.blocker)
                     Button(requestAccess) { Text("Resolve access") }
@@ -190,7 +195,7 @@ private fun ConversationScreen(view: MeshView?, mesh: MeshSession?, slot: Int, b
                 }
             }
         }
-        if (mesh == null) Text("Mesh stopped. Start it in Settings to send a test fixture.", Modifier.padding(16.dp))
+        if (mesh == null) Text("Secure mesh is stopped. Start it in Settings to send a test fixture.", Modifier.padding(16.dp))
         OutlinedTextField(draft, { draft = it.take(1024) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             label = { Text("Message draft") }, supportingText = {
                 Text("Personal messaging stays locked until security acceptance")
@@ -207,10 +212,13 @@ private fun ConversationScreen(view: MeshView?, mesh: MeshSession?, slot: Int, b
 
 @Composable
 private fun ContactsScreen(view: MeshView?, mesh: MeshSession?, open: (Int) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var slot by remember { mutableIntStateOf(1) }
     var candidate by remember { mutableStateOf<Contact?>(null) }
     var scanning by remember { mutableStateOf(false) }
     var warning by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
     var name by remember(slot) { mutableStateOf("") }
     var confirmRemove by remember { mutableStateOf(false) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -246,21 +254,31 @@ private fun ContactsScreen(view: MeshView?, mesh: MeshSession?, open: (Int) -> U
         }
         item {
             Text("Manage contact $slot", style = MaterialTheme.typography.titleMedium)
-            if (mesh == null) Text("Start mesh in Settings to manage contacts")
-            else {
-                view?.pins?.get(slot)?.let { current ->
+            view?.pins?.get(slot)?.let { current ->
                     OutlinedTextField(name, { name = it.take(40) }, label = { Text("Local name") }, singleLine = true)
-                    Button({ mesh.rename(slot, name) }, enabled = name.isNotBlank()) { Text("Save name") }
+                    Button({
+                        if (mesh != null) mesh.rename(slot, name)
+                        else scope.launch {
+                            runCatching { MeshStorage.rename(context, slot, name) }
+                                .onFailure { warning = "Could not save contact name" }
+                        }
+                    }, enabled = name.isNotBlank()) { Text("Save name") }
                     TextButton({ confirmRemove = true }) { Text("Remove contact") }
                     if (confirmRemove) AlertDialog(onDismissRequest = { confirmRemove = false },
                         title = { Text("Remove verified contact?") },
                         text = { Text("Queued messages to this identity will pause. Forwarded copies may remain elsewhere.") },
-                        confirmButton = { TextButton({ mesh.remove(slot, current.id); confirmRemove = false }) { Text("Remove") } },
+                        confirmButton = { TextButton({
+                            if (mesh != null) mesh.remove(slot, current.id)
+                            else scope.launch {
+                                runCatching { MeshStorage.remove(context, slot, current.id) }
+                                    .onFailure { warning = "Could not remove contact" }
+                            }
+                            confirmRemove = false
+                        }) { Text("Remove") } },
                         dismissButton = { TextButton({ confirmRemove = false }) { Text("Cancel") } })
-                }
-                Button({ camera.launch(Manifest.permission.CAMERA) }) {
-                    Text(if (view?.pins?.get(slot) == null) "Scan contact QR" else "Re-verify replacement")
-                }
+            }
+            Button({ camera.launch(Manifest.permission.CAMERA) }) {
+                Text(if (view?.pins?.get(slot) == null) "Scan contact QR" else "Re-verify replacement")
             }
         }
         if (scanning) item {
@@ -273,7 +291,20 @@ private fun ContactsScreen(view: MeshView?, mesh: MeshSession?, open: (Int) -> U
         candidate?.let { found -> item {
             Text("Compare the full fingerprint with the person before pinning")
             Text(found.id.fingerprint(), fontFamily = FontFamily.Monospace)
-            Button({ mesh?.pin(slot, found, view?.pins?.get(slot)?.id); candidate = null }) {
+            Button({
+                saving = true
+                val previous = view?.pins?.get(slot)?.id
+                if (mesh != null) mesh.pin(slot, found, previous) { saved ->
+                    saving = false
+                    if (saved) { candidate = null; warning = "" }
+                    else warning = "Verification rejected. Check this contact and scan again."
+                } else scope.launch {
+                    runCatching { MeshStorage.pin(context, slot, found, previous) }
+                        .onSuccess { candidate = null; warning = "" }
+                        .onFailure { warning = "Verification rejected. Check this contact and scan again." }
+                    saving = false
+                }
+            }, enabled = !saving && view != null) {
                 Text("Verify and save")
             }
             TextButton({ candidate = null }) { Text("Cancel") }
@@ -288,18 +319,27 @@ private fun SettingsScreen(
     stop: () -> Unit, requestAccess: () -> Unit, openSettings: () -> Unit,
     theme: String, setTheme: (String) -> Unit, diagnostics: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var name by remember(view?.self?.id) { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
+    var warning by remember { mutableStateOf("") }
     LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             Text("Bluetooth mesh", style = MaterialTheme.typography.titleLarge)
-            Text(if (lab.active) "Running with ${lab.peers.size} usable Bluetooth links"
-                else access.blocker ?: "Stopped")
+            Text(when {
+                lab.mesh != null -> "Running with ${view?.neighbors ?: 0} mesh peers"
+                lab.active -> "Insecure direct lab active"
+                else -> access.blocker ?: "Stopped"
+            })
             Text("Messages can travel directly or through participating phones when a path becomes available.")
-            if (lab.active) {
+            if (lab.mesh != null) {
                 Text("Relaying ${if (lab.mesh?.relay == true) "enabled" else "disabled"}")
                 Button(stop) { Text("Stop mesh") }
                 Text("Stop and restart to change relaying")
+            } else if (lab.active) {
+                Button(stop) { Text("Stop insecure direct lab") }
+                TextButton(diagnostics) { Text("Open diagnostics") }
             } else if (access.blocker == null) {
                 Button({ start(true, false) }) { Text("Start mesh · Relay off") }
                 OutlinedButton({ start(true, true) }) { Text("Start mesh · Relay on") }
@@ -313,7 +353,14 @@ private fun SettingsScreen(
             Text("Profile", style = MaterialTheme.typography.titleLarge)
             Text("Display name ${view?.selfName ?: "Loading"}")
             OutlinedTextField(name, { name = it.take(40) }, label = { Text("Change display name") }, singleLine = true)
-            Button({ lab.mesh?.renameSelf(name); name = "" }, enabled = lab.mesh != null && name.isNotBlank()) {
+            Button({
+                if (lab.mesh != null) lab.mesh.renameSelf(name)
+                else scope.launch {
+                    runCatching { MeshStorage.renameSelf(context, name) }
+                        .onFailure { warning = "Could not save display name" }
+                }
+                name = ""
+            }, enabled = view != null && name.isNotBlank()) {
                 Text("Save locally")
             }
             Text("Identity fingerprint ${view?.self?.id?.fingerprint() ?: "Unavailable"}",
@@ -329,13 +376,21 @@ private fun SettingsScreen(
         item {
             Text("Privacy and storage", style = MaterialTheme.typography.titleLarge)
             Text("Notifications show mesh activity without message text or contact names. Local history is encrypted on this device.")
-            TextButton({ confirmClear = true }, enabled = lab.mesh != null) { Text("Clear local message history") }
+            TextButton({ confirmClear = true }, enabled = view != null) { Text("Clear local message history") }
             if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
                 title = { Text("Clear local history?") },
                 text = { Text("This clears conversations on this phone. Pending encrypted delivery and copies on other phones remain.") },
-                confirmButton = { TextButton({ lab.mesh?.clearHistory(); confirmClear = false }) { Text("Clear") } },
+                confirmButton = { TextButton({
+                    if (lab.mesh != null) lab.mesh.clearHistory()
+                    else scope.launch {
+                        runCatching { MeshStorage.clearHistory(context) }
+                            .onFailure { warning = "Could not clear local history" }
+                    }
+                    confirmClear = false
+                }) { Text("Clear") } },
                 dismissButton = { TextButton({ confirmClear = false }) { Text("Cancel") } })
             TextButton(diagnostics) { Text("Open diagnostics and insecure direct lab") }
+            if (warning.isNotEmpty()) Text(warning, color = MaterialTheme.colorScheme.error)
         }
         item {
             Text("Development build 0.4-5-prototype")

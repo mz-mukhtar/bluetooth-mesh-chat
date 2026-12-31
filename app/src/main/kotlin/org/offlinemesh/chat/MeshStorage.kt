@@ -6,25 +6,49 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.offlinemesh.core.Entry
+import org.offlinemesh.core.Id
 
 /** Protected library reads are serialized with the service writer. */
 internal object MeshStorage {
     val writer = Mutex()
     val last = MutableStateFlow<MeshView?>(null)
 
-    suspend fun load(context: Context) = withContext(Dispatchers.IO) {
+    private fun snapshot(vault: Vault, journal: SqlJournal): MeshView {
+        val history = conversationRows(journal.load().second, journal.history(120))
+        return MeshView(vault.endpoint.self, vault.localName, vault.endpoint.contacts, vault.names.toMap(),
+            conversationItems(history, vault.endpoint.identity, System.currentTimeMillis()),
+            0, "Mesh stopped", emptyList())
+    }
+
+    private suspend fun <T> edit(context: Context, action: (MeshDatabase, Vault, SqlJournal) -> T): T =
+        withContext(Dispatchers.IO) {
         writer.withLock {
             MeshDatabase(context.applicationContext, "mesh-v1.db").use { db ->
                 val vault = openVault(db)
                 val journal = SqlJournal(db, vault.protection)
-                val current = journal.load().second.associateBy(Entry::id)
-                val archive = journal.history(120).map { current[it.id]?.copy(history = it.history) ?: it }
-                val missing = current.values.filter { it.history != null && archive.none { saved -> saved.id == it.id } }
-                last.value = MeshView(vault.endpoint.self, vault.localName, vault.endpoint.contacts, vault.names.toMap(),
-                    conversationItems(archive + missing, vault.endpoint.identity, System.currentTimeMillis()),
-                    "Mesh stopped", emptyList())
+                val result = action(db, vault, journal)
+                last.value = snapshot(vault, journal)
+                result
             }
         }
+    }
+
+    suspend fun load(context: Context) = edit(context) { _, _, _ -> }
+
+    suspend fun pin(context: Context, slot: Int, contact: Contact, previous: Id?) =
+        edit(context) { db, vault, _ -> db.transaction { vault.pin(slot, contact, previous) } }
+
+    suspend fun rename(context: Context, slot: Int, name: String) =
+        edit(context) { _, vault, _ -> vault.rename(slot, name.trim()) }
+
+    suspend fun renameSelf(context: Context, name: String) =
+        edit(context) { _, vault, _ -> vault.renameSelf(name.trim()) }
+
+    suspend fun remove(context: Context, slot: Int, expected: Id) =
+        edit(context) { db, vault, _ -> db.transaction { vault.remove(slot, expected) } }
+
+    suspend fun clearHistory(context: Context) = edit(context) { _, _, journal ->
+        val (watermark, rows) = journal.load()
+        journal.clearHistory(watermark, rows.filter { it.history != null }.map { it.copy(history = null) })
     }
 }

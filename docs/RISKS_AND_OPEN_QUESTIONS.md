@@ -4,6 +4,8 @@ Phase 4 host work keeps K01, K19–K22, K25 and K28 open. Screen-off discovery, 
 
 Phase 5 risks remain open. The four-slot contact model limits this prototype to four verified contacts. Archived local history is bounded to 256 items and older items leave the device when the cap is reached. Room is not used; the existing transactional SQLite journal was extended through a versioned migration. The application UI, camera scan, large-font layout, rotation, tablet behavior and Android Keystore recovery require device inspection. The current build permits only fixed synthetic traffic through the secure service. K07 and K29 remain relevant because static recipient keys expose captured old ciphertext after compromise and routing metadata is visible.
 
+The independent Phase 4–5 source review found six state and persistence issues, corrected in the review checkpoint. Offline contact/history controls and protected Keystore access still need phone validation; host SQLite and Vault tests do not establish Android permission-denied behavior. Failure during an active SQLite write stops the secure actor, but disk-full and key-invalidation recovery need physical inspection. The corrected normal UI distinguishes the insecure direct lab from encrypted mesh; visual and accessibility inspection is pending.
+
 Phase 1 status: open unless noted. Impact estimates are engineering judgment, not measured performance.
 
 | ID | Risk / uncertainty | Impact | Response or decision | Gate |
