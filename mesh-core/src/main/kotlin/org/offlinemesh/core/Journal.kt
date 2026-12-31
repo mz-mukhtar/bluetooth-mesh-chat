@@ -28,7 +28,13 @@ data class Entry(
     val delivered: Boolean = false,
     val attempts: Map<Id, Attempt> = emptyMap(),
 ) {
-    val pending get() = (box == Box.OUT || box == Box.RELAY) && !delivered
+    val pending: Boolean
+        get() {
+            if (delivered || (box != Box.OUT && box != Box.RELAY)) return false
+            val header = checkNotNull(envelope).header
+            if (box == Box.OUT && header.kind == Kind.TEXT) return true
+            return attempts[header.destination]?.accepted != true
+        }
 
     fun tombstone() = Entry(id, digest, Box.SEEN, expires, forget, delivered = delivered)
 

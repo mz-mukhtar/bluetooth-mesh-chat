@@ -113,7 +113,7 @@ internal class LabService : Service(), LabPlatform {
             mesh?.event(it)
         }, fatal, if (secure) Profile.SECURE else Profile.FIXTURE, { handle, bytes -> mesh?.receive(handle, bytes) })
         if (secure) {
-            mesh = MeshSession(this, relay, adapter::sendMesh, fatal).also(LabConsole::mesh)
+            mesh = MeshSession(this, relay, adapter::sendMesh, fatal, adapter::closeMeshPeer).also(LabConsole::mesh)
         }
         return adapter
     }

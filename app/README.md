@@ -1,6 +1,8 @@
 # Bluetooth Mesh Lab
 
-Phase 1 debug APK for direct BLE fixture tests. The Compose screen shows
+Debug APK for direct BLE fixtures and encrypted mesh tests. Start encrypted mesh with relay off or explicitly opt in to relay. Exchange contact QR codes both ways, compare full fingerprints, pin a numbered destination and send a synthetic fixture. Stop before changing modes. Only a verified endpoint receipt confirms delivery.
+
+In the insecure direct lab, the app retains Phase 1 controls. The Compose screen shows
 permissions, scanner and advertiser availability, ready peers, GATT role/MTU,
 and a redacted in-memory event list. The foreground notification provides a
 Stop action. The app uses fixed ASCII, Unicode, and 1 KiB synthetic fixtures.

@@ -40,6 +40,8 @@ class LabLink(
     private val accepted: (number: Int, elapsedMs: Long) -> Unit,
 ) {
     private var profile = Profile.FIXTURE
+    private var meshGreetingBy: Long? = null
+    private var greeted = false
     private var onMesh: ((ByteArray) -> Unit)? = null
     private val meshQueue = ArrayDeque<LabFrame.Mesh>()
 
@@ -135,13 +137,16 @@ class LabLink(
         writing = false
         if (++active.index == active.packets.size) {
             outgoing = null
-            if (active.hello) helloSent = true
+            if (active.hello) {
+                helloSent = true
+                if (onMesh != null && !greeted) meshGreetingBy = clock() + 12_000
+            }
         }
     }
 
     fun expired(): Boolean {
         val now = clock()
-        return assembler.expired(now) || outgoing?.let { now - it.startedAt >= 30_000 } == true ||
+        return meshGreetingBy?.let { now >= it } == true || assembler.expired(now) || outgoing?.let { now - it.startedAt >= 30_000 } == true ||
             (waitingNumber != null && now - waitingSince >= 30_000)
     }
 
@@ -161,6 +166,13 @@ class LabLink(
                 is LabFrame.Mesh -> {
                     val callback = onMesh ?: return false
                     if (peer == null || !helloSubmitted || !allowFixture(now)) return false
+                    if (!greeted) {
+                        if (meshGreetingBy?.let { now >= it } == true || MeshWire.decode(frame.data) !is MeshFrame.Hello) {
+                            return false
+                        }
+                        greeted = true
+                        meshGreetingBy = null
+                    }
                     callback(frame.data)
                     true
                 }

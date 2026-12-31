@@ -57,3 +57,7 @@ For sequential collaboration:
 - Second agent reviews the diff on another branch/worktree or after first agent finishes. Resolve issues deliberately.
 - Do not allow two concurrent agents to write the same working tree.
 - Owner runs or authorizes physical tests; record full evidence in tests/evidence with sanitized artifacts only.
+
+## Combined sprint host additions
+
+Use the same SDK 35, Java and Gradle versions. First build needs Maven downloads for Tink Android 1.24.0, ZXing core 3.6.0, CameraX 1.4.2 and test-only Robolectric 4.18.1 (MIT). Robolectric additionally caches its instrumented API 35 Android jar during the first SQLite test. Allow build-time Maven access for this step. Camera permission is optional for scanning a contact in the encrypted diagnostic session. The APK has no network permission. See [dependency review](SECURITY_DESIGN.md).

@@ -69,3 +69,7 @@ under T03–T08 before owner gate review.
 
 - K25 • Host restart tests reopen encoded records. SQLite disk failure, process interruption, concurrent BLE roles, wall-clock changes during shutdown and locked recovery need device evidence.
 - K26 • Claimed routing hints and hop fields permit misdirection or suppression. Queue saturation and repeated contact churn can deny service. Rate buckets reset on service recreation. Exact ledgers, bounded attempts and expiry limit honest-node work.
+
+- K27 • Keystore wrapping and backup exclusions require Android confirmation, including invalidated keys, credential storage after unlock and vendor device transfers. The QR identity is public but linkable. Contacts must compare the complete fingerprint and re-verify after key loss. Existing remote copies can reach old recipients until expiry.
+- K28 • Handshake and actor timing, on-device CameraX analysis, SQLite full-disk failure, rolling foreground-service restarts and notification Stop need physical validation. New sends are paced at five seconds per peer. Direct receipt latency and relay throughput remain unmeasured. Completed records still occupy bounded history capacity until expiry.
+- K29 • Debuggable APK, static recipient compromise, metadata exposure, device clock manipulation and unverified routing hints preclude sensitive conversations. T25 source review leaves dependency monitoring, Gradle lock/verification (L7), physical inspection and owner security acceptance open.

@@ -91,6 +91,8 @@ internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) :
         pins[slot] = candidate
     }
 
+    override fun pinned(destination: Id) = pins.values.any { it.id == destination }
+
     override fun seal(header: Header, payload: ByteArray): Envelope {
         require(header.profile == profile && header.origin == identity)
         val recipient = pins.values.single { it.id == header.destination }

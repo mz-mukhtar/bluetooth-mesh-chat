@@ -178,6 +178,10 @@ internal class BleTransport(
         addresses.clear()
     }
 
+    fun closeMeshPeer(peer: PeerHandle) {
+        guard { links[peer]?.let { drop(it, "Invalid mesh greeting or frame") } }
+    }
+
     fun sendMesh(peer: PeerHandle, data: ByteArray): Boolean {
         val link = links[peer]?.takeIf { it.phase == Phase.READY } ?: return false
         if (link.wire?.queueMesh(data) != true) return false

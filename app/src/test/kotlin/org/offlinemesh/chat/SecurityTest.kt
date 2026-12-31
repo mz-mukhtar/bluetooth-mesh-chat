@@ -56,7 +56,18 @@ class SecurityTest {
         val restarted = net.restart(2)
         assertTrue(restarted.receive(a.identity, Transfer(sender.entries.first().envelope!!, 1, 0)) is Commit)
         assertEquals(2, restarted.entries.size)
+        assertFalse(restarted.entries.any { it.pending })
         assertEquals(1, sender.entries.count { it.box == Box.OUT })
+    }
+
+    @Test fun replacingPinSuspendsOldOutboxIncludingOutstandingOffers() {
+        net.send()
+        val offer = sender.next(listOf(net.neighbor(1)))!!.frame as Offer
+        a.pin(1, b.self, c.identity) {}
+        assertNull(sender.receive(b.identity, Request(offer.id)))
+        net.advance(60_000)
+        assertNull(sender.next(listOf(net.neighbor(2), net.neighbor(1))))
+        assertFalse(sender.entries.single().delivered)
     }
 
     @Test fun unknownSelfWrongAndChangedContacts() {

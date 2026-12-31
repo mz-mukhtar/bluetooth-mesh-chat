@@ -92,6 +92,7 @@ class Envelope(val header: Header, val body: Id, val signature: Id) {
 interface Endpoint {
     val identity: Id
     val profile: Profile
+    fun pinned(destination: Id): Boolean
     fun seal(header: Header, payload: ByteArray): Envelope
     fun open(envelope: Envelope): ByteArray?
 }

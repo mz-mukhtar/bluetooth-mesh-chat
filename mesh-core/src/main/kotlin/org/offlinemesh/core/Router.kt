@@ -27,6 +27,9 @@ class Router(
 ) {
     private val rows = linkedMapOf<Id, Entry>()
     val entries get() = rows.values.toList()
+    fun hasSeen(id: Id) = id in rows
+    var clockReady = false
+        private set
     private var now = 0L
     private var lastElapsed: Long? = null
     private var watermark = 0L
@@ -53,15 +56,18 @@ class Router(
     }
 
     fun tick(wall: Long, elapsed: Long) {
-        val backstep = wall < watermark
         val delta = lastElapsed?.let { (elapsed - it).coerceAtLeast(0) } ?: 0
         lastElapsed = elapsed
-        now = maxOf(wall, now + delta, watermark)
+        // Freeze the high-water mark on rollback so a corrected wall clock can catch up.
+        val floor = maxOf(now + delta, watermark)
+        clockReady = wall > 0 && wall >= floor - 1000
+        now = maxOf(wall, floor)
+        if (!clockReady) lastElapsed = null
         val changed = mutableListOf<Entry>()
         val deleted = mutableListOf<Id>()
         for (row in rows.values) {
             if (now >= row.forget) deleted.add(row.id)
-            else if (row.box != Box.SEEN && (now >= row.expires || (backstep && watermark - wall > 1000))) {
+            else if (row.box != Box.SEEN && (now >= row.expires || !clockReady)) {
                 changed.add(row.tombstone())
             }
         }
@@ -84,6 +90,7 @@ class Router(
     fun enqueue(destination: Id, text: ByteArray, life: Long = Limits.LIFE, links: Int = Limits.LINKS): Id {
         require(text.size in 1..Limits.TEXT)
         text.decodeToString(throwOnInvalidSequence = true)
+        check(clockReady)
         check(space(Box.OUT) && rows.size < Limits.SEEN)
         val row = originate(destination, Kind.TEXT, text, life, links)
         commit(listOf(row))
@@ -102,7 +109,7 @@ class Router(
         is Offer -> {
             val known = rows[frame.id]
             when {
-                !relay || frame.hops >= Limits.LINKS -> Reject(frame.id)
+                !clockReady || !relay || frame.hops >= Limits.LINKS -> Reject(frame.id)
                 known == null -> Request(frame.id)
                 known.digest != frame.digest || known.box == Box.SEEN -> Reject(frame.id)
                 known.box == Box.RELAY && known.hops > frame.hops -> Request(frame.id)
@@ -129,7 +136,8 @@ class Router(
         is Request -> {
             val flight = flights[peer]
             val row = rows[frame.id]
-            if (flight?.id == frame.id && flight.offer && row?.pending == true) {
+            if (flight?.id == frame.id && flight.offer && row?.pending == true &&
+                (row.box != Box.OUT || endpoint.pinned(checkNotNull(row.envelope).header.destination))) {
                 flights[peer] = flight.copy(offer = false)
                 transfer(row)
             } else null
@@ -139,7 +147,7 @@ class Router(
     private fun accept(peer: Id, frame: Transfer): Boolean {
         val value = frame.envelope
         val h = value.header
-        if (h.profile != endpoint.profile || h.origin == endpoint.identity || h.created > now + Limits.SKEW ||
+        if (!clockReady || h.profile != endpoint.profile || h.origin == endpoint.identity || h.created > now + Limits.SKEW ||
             frame.hops !in 1..h.maxLinks || frame.age !in 0 until h.lifetime) return false
         val expires = minOf(h.created + h.lifetime, now + h.lifetime - frame.age)
         if (expires <= now) return false
@@ -196,7 +204,8 @@ class Router(
         val count = if (previous?.session == peer.session) previous.count else 0
         if (count >= 3) return null
         val total = previous?.total ?: 0
-        return Attempt(peer.session, count + 1, total + 1, now + minOf(300_000L, Limits.TIMEOUT shl total))
+        val interval = minOf(300_000L, Limits.TIMEOUT + (Limits.TIMEOUT shl total))
+        return Attempt(peer.session, count + 1, total + 1, now + interval)
     }
 
     fun disconnected(peer: Id) { flights.remove(peer) }
@@ -209,9 +218,9 @@ class Router(
             for (row in rows.values) {
                 if (!row.pending || (!relay && row.box == Box.RELAY) || flights.values.any { it.id == row.id }) continue
                 val h = checkNotNull(row.envelope).header
+                if (row.box == Box.OUT && !endpoint.pinned(h.destination)) continue
                 val accepted = row.attempts[h.destination]
-                if (accepted?.accepted == true &&
-                    (row.box == Box.RELAY || h.kind == Kind.RECEIPT || accepted.retryAt > now)) continue
+                if (accepted?.accepted == true && accepted.retryAt > now) continue
                 val target = ready[h.destination]
                 if (!direct && (row.hops + 1 >= h.maxLinks || (target != null && attempt(row, target, true) != null))) continue
                 val candidates = if (direct) listOfNotNull(target) else neighbors

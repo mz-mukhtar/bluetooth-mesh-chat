@@ -5,8 +5,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MeshLinkTest {
+    private var now = 0L
+
     private fun link(n: Long, profile: Profile, receive: (ByteArray) -> Unit = {}) =
-        LabLink(UUID(0, n), 23, FixtureLedger(), { 0L }, {}, { _, _ -> }).apply {
+        LabLink(UUID(0, n), 23, FixtureLedger(), { now }, {}, { _, _ -> }).apply {
             if (profile != Profile.FIXTURE) configureMesh(profile, receive)
         }
 
@@ -24,11 +26,24 @@ class MeshLinkTest {
         val b = link(2, Profile.SECURE) { result = it }
         assertTrue(drain(a, b) && drain(b, a))
         assertFalse(a.queue(LabFixture(1, FixtureKind.ASCII)))
+        assertTrue(a.queueMesh(MeshWire.encode(MeshFrame.Hello(Id(ByteArray(32)), true))))
+        assertTrue(drain(a, b))
         val bytes = ByteArray(2304) { it.toByte() }
         assertTrue(a.queueMesh(bytes))
         assertTrue(drain(a, b))
         assertArrayEquals(bytes, result)
         assertNull(b.nextPacket())
+    }
+
+    @Test fun incompleteMeshGreetingExpiresAndDataCannotBypassIt() {
+        val a = link(1, Profile.SECURE)
+        val b = link(2, Profile.SECURE)
+        assertTrue(drain(a, b) && drain(b, a))
+        assertTrue(a.queueMesh(MeshWire.encode(MeshFrame.Request(Id(ByteArray(16))))))
+        assertFalse(drain(a, b))
+        now += 12_000
+        assertTrue(a.expired())
+        assertTrue(b.expired())
     }
 
     @Test fun incompatibleProfilesRejectHello() {

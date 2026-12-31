@@ -6,6 +6,8 @@ import com.google.crypto.tink.integration.android.AndroidKeystoreKmsClient
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.offlinemesh.core.*
@@ -40,6 +42,7 @@ internal class MeshSession(
     val relay: Boolean,
     private val send: (PeerHandle, ByteArray) -> Boolean,
     private val fatal: (String) -> Unit,
+    private val closePeer: (PeerHandle) -> Unit,
 ) {
     val view = MutableStateFlow<MeshView?>(null)
     private val queue = Channel<suspend MeshSession.() -> Unit>(64)
@@ -49,6 +52,12 @@ internal class MeshSession(
     private val greetings = mutableMapOf<PeerHandle, Hello>()
     private lateinit var vault: Vault
     private lateinit var router: Router
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun nextTask(): (suspend MeshSession.() -> Unit)? = select {
+        queue.onReceive { it }
+        onTimeout(1000) { null }
+    }
+
     private val job = CoroutineScope(Dispatchers.IO).launch {
         try {
             writer.withLock {
@@ -59,7 +68,7 @@ internal class MeshSession(
                         router.tick(System.currentTimeMillis(), SystemClock.elapsedRealtime())
                         schedule()
                         show()
-                        val task = withTimeoutOrNull(1000) { queue.receive() } ?: continue
+                        val task = nextTask() ?: continue
                         ensureActive()
                         router.tick(System.currentTimeMillis(), SystemClock.elapsedRealtime())
                         task()
@@ -94,7 +103,9 @@ internal class MeshSession(
 
     fun fixture(slot: Int, destination: Id) = submit {
         val rows = router.entries
-        if (vault.endpoint.contacts[slot]?.id != destination) {
+        if (!router.clockReady) {
+            LabConsole.note("Clock moved back · correct device time before sending")
+        } else if (vault.endpoint.contacts[slot]?.id != destination) {
             LabConsole.note("Contact changed · select again")
         } else if (rows.size >= Limits.SEEN || rows.count { it.box == Box.OUT } >= Limits.ROWS) {
             LabConsole.note("Queue full · fixture skipped")
@@ -123,15 +134,18 @@ internal class MeshSession(
         }
     }
 
-    private fun greet(handle: PeerHandle, hello: Hello) {
-        if (handle in peers || hello.node == vault.endpoint.identity || peers.values.any { it.node == hello.node }) return
+    private suspend fun greet(handle: PeerHandle, hello: Hello) {
+        if (handle in peers || hello.node == vault.endpoint.identity || peers.values.any { it.node == hello.node }) {
+            withContext(Dispatchers.Main) { closePeer(handle) }
+            return
+        }
         // Each connection is a new encounter. Lifetime attempts and cooldown remain keyed by routing ID.
         peers[handle] = Neighbor(hello.node, UUID.randomUUID(), hello.relay)
         LabConsole.note("Mesh ready · link ${handle.value} · relay ${if (hello.relay) "on" else "off"}")
     }
 
     fun receive(handle: PeerHandle, bytes: ByteArray) = submit {
-        val frame = MeshWire.decode(bytes) ?: return@submit
+        val frame = MeshWire.decode(bytes) ?: return@submit withContext(Dispatchers.Main) { closePeer(handle) }
         if (frame is Hello) {
             if (handle in ready) greet(handle, frame)
             else {
@@ -142,16 +156,24 @@ internal class MeshSession(
             return@submit
         }
         val peer = peers[handle] ?: return@submit
+        val duplicate = frame is Transfer && router.hasSeen(frame.envelope.header.id)
         val reply = router.receive(peer.node, frame)
         if (frame is Transfer) {
             val h = frame.envelope.header
             val status = when {
                 reply !is Commit -> "Rejected"
+                duplicate -> "Duplicate"
                 h.destination != vault.endpoint.identity -> "Relay stored"
                 h.kind == Kind.RECEIPT -> "Receipt verified"
                 else -> "Inbox verified"
             }
             LabConsole.note("$status ${h.id.tag()} · link ${handle.value} · hops ${frame.hops}")
+        }
+        if (frame is Commit) {
+            val row = router.entries.firstOrNull { it.id == frame.id }
+            if (row?.digest == frame.digest && row.attempts[peer.node]?.accepted == true) {
+                LabConsole.note("Link accepted ${frame.id.tag()} · link ${handle.value}")
+            }
         }
         if (reply != null) transmit(handle, reply)
     }
@@ -182,13 +204,18 @@ internal class MeshSession(
 
     private fun show() {
         val rows = router.entries
-        val summary = "Outbox ${rows.count { it.box == Box.OUT && it.pending }} · " +
-            "relay ${rows.count { it.box == Box.RELAY }} · inbox ${rows.count { it.box == Box.IN }}"
+        val summary = if (!router.clockReady) {
+            "Clock moved back · mesh paused until corrected"
+        } else {
+            "Outbox ${rows.count { it.box == Box.OUT && it.pending }} · " +
+                "relay ${rows.count { it.box == Box.RELAY }} · inbox ${rows.count { it.box == Box.IN }}"
+        }
         val recent = rows.asReversed().filter { it.box == Box.OUT && it.envelope?.header?.kind == Kind.TEXT ||
             it.box == Box.SEEN && it.expires <= System.currentTimeMillis() }.take(8).map { row ->
             val status = when {
                 row.delivered -> "Delivered · receipt verified"
                 row.box == Box.SEEN -> "Expired"
+                !vault.endpoint.pinned(checkNotNull(row.envelope).header.destination) -> "Paused · contact changed"
                 row.attempts.values.any { it.accepted } -> "Link accepted · awaiting receipt"
                 row.attempts.isNotEmpty() -> "Forwarding · unconfirmed"
                 else -> "Queued"

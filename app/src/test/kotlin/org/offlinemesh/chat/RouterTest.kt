@@ -24,6 +24,7 @@ internal class Disk : Journal {
 internal class LabNode(number: Int) : Endpoint {
     override val identity = Id(ByteArray(32) { number.toByte() })
     override val profile = Profile.MESH_LAB
+    override fun pinned(destination: Id) = true
     override fun seal(header: Header, payload: ByteArray) = Envelope(header, Id(payload), Id(byteArrayOf()))
     override fun open(envelope: Envelope) = envelope.body.bytes()
 }
@@ -120,6 +121,14 @@ class RouterTest {
         assertTrue(b.entries.isEmpty())
     }
 
+    @Test fun stalledDirectGivesRelayTheNextAttempt() {
+        net.send()
+        val peers = listOf(net.neighbor(1), net.neighbor(2))
+        assertEquals(net.node(2), a.next(peers)!!.to)
+        net.advance(Limits.TIMEOUT)
+        assertEquals(net.node(1), a.next(peers)!!.to)
+    }
+
     @Test fun interruptedDirectFallsBackAndLateDuplicateIsIdempotent() {
         net.send()
         val dropped = a.next(listOf(net.neighbor(2)))!!
@@ -177,7 +186,14 @@ class RouterTest {
         val f = frame()
         assertTrue(b.receive(net.node(0), f.copy(age = Limits.LIFE)) is Reject)
         net.wall -= 5000
-        assertEquals(Box.SEEN, net.restart(0).entries.single().box)
+        val rolledBack = net.restart(0)
+        assertEquals(Box.SEEN, rolledBack.entries.single().box)
+        assertFalse(rolledBack.clockReady)
+        assertThrows(IllegalStateException::class.java) { rolledBack.enqueue(net.node(2), byteArrayOf(65)) }
+        rolledBack.tick(net.wall + 5000, 10_000)
+        assertTrue(rolledBack.clockReady)
+        rolledBack.enqueue(net.node(2), byteArrayOf(65))
+        assertEquals(Box.OUT, rolledBack.entries.last().box)
     }
 
     @Test fun improvedPathRetainsBudgetAndDeadline() {
@@ -209,11 +225,50 @@ class RouterTest {
             assertNotNull(sender.next(listOf(peer)))
             sender = net.restart(0)
             assertNull(sender.next(listOf(net.neighbor(2))))
-            net.wall += 301_000
+            net.wall += 331_000
             sender.tick(net.wall, net.wall)
             if (i % 3 == 2) assertNull(sender.next(listOf(peer)))
         }
         assertNull(sender.next(listOf(net.neighbor(2))))
+    }
+
+    @Test fun saturatedRelayAndReplayLedgerRejectWithoutEviction() {
+        repeat(Limits.ROWS) {
+            assertTrue(b.receive(net.node(0), frame()) is Commit)
+            net.advance(5000)
+        }
+        val first = b.entries.first()
+        val overflow = Transfer(first.envelope!!.let {
+            Envelope(it.header.copy(id = Id(ByteArray(16) { 42 })), it.body, it.signature)
+        }, 1, 0)
+        assertTrue(b.receive(net.node(0), overflow) is Reject)
+        assertEquals(Limits.ROWS, b.entries.size)
+        val tombstones = List(Limits.SEEN) {
+            first.tombstone().copy(id = Id(ByteBuffer.allocate(16).putInt(it).array()))
+        }
+        val full = Disk().apply { apply(net.wall, tombstones, emptyList()) }
+        val restored = Router(net.nodes[1], full, true).apply { tick(net.wall, 0) }
+        assertTrue(restored.receive(net.node(0), overflow) is Reject)
+        assertEquals(Limits.SEEN, restored.entries.size)
+    }
+
+    @Test fun clockCorrectionDuringSleepDoesNotCommitAndDiscardNewInbox() {
+        val value = frame()
+        c.tick(net.wall + 1000, net.wall + 20_000)
+        assertFalse(c.clockReady)
+        assertTrue(c.receive(net.node(0), value) is Reject)
+        assertTrue(c.entries.isEmpty())
+        c.tick(net.wall + 20_000, net.wall + 21_000)
+        assertTrue(c.receive(net.node(0), value) is Commit)
+        assertEquals(2, c.entries.size)
+    }
+
+    @Test fun monotonicResidenceExpiresWhileWallClockStalls() {
+        val transfer = frame()
+        b.receive(net.node(0), transfer.copy(age = Limits.LIFE - 500))
+        b.tick(net.wall, net.wall + 501)
+        assertEquals(Box.SEEN, b.entries.single().box)
+        assertTrue(b.receive(net.node(0), transfer) is Reject)
     }
 
     @Test fun peerAndGlobalBucketsAndOutboxCap() {

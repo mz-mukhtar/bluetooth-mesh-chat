@@ -86,3 +86,5 @@ Use tests/evidence/TEMPLATE.md and FIELD_TEST_GUIDE.md. Commit sanitized summari
 ## Sprint host coverage
 
 Run both JVM suites with the [build instructions](LOCAL_SETUP.md). RouterTest drives canonical frames across deterministic encounters and checks T09–T17 with serialized journal records. MeshLinkTest exercises profile isolation and fragmentation. Retain all Phase 1 tests. See [Phase 2 evidence](../tests/evidence/phase-02-host.md).
+
+SecurityTest covers QR image round-trip, malformed contact data, pin changes, keyset loss, signed context and canonical vectors, recipient-only decryption, signature/header changes and forged/replayed receipts (T18–T24). SqlJournalTest targets API 35 under Robolectric with a software test wrapping key and SQLite transaction failure. T25 includes independent source review and dependency evidence. Device-only obligations are in the [combined procedure](FIELD_TEST_GUIDE.md#combined-03-secure-lab-phone-acceptance).
