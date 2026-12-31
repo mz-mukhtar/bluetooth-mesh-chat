@@ -1,18 +1,18 @@
 # Progress and agent handoff
 
 Baseline date: 2026-12-31
-Active phase: combined 2 and 3 — host implementation and verification.
+Active phase: combined 2 and 3 — implementation and host checks complete. Stopped at the physical and owner review gates.
 
 On 2027-01-01 the owner authorized both milestones from `08c114d` on a new local branch, `phase-2-3-mesh-security`. This exception to sequential gating defers all outstanding Phase 1 phone checks and acceptance. Physical work and ADB are outside this sprint. T01, C for T02/T03, T05, range loss for T06, all three T07 cases and notification Stop for T08 remain due. T04 passed on A/B with owner review pending. All three owner gates remain open.
 
-Status: Phase 0 accepted. Phase 1 implementation, independent review, corrective changes and host verification are complete. Transport defects found in the two-device smoke test are corrected and passed the screen-on retest. Offline and locked-screen tests and the owner gate are pending.
+Phase 1 baseline status: Phase 0 accepted. Phase 1 implementation, independent review, corrective changes and host verification are complete. Transport defects found in the two-device smoke test are corrected and passed the screen-on retest. Offline and locked-screen tests and the owner gate are pending.
 
 | Phase | Implementation | Automated evidence | Physical evidence | Owner gate |
 |---|---|---|---|---|
 | 0 | Docs and research prepared | Repository consistency checker passed | Not applicable | Accepted 2026-12-31 |
 | 1 | Implemented and corrected after review | APK `0.2-lab`, 64 JVM tests, lint and manifest checks passed | `0.2-lab` [screen-on retest passed](../tests/evidence/phase-01-retest-0.2.md) on A/B; offline, locked and other tests not run | Pending |
 | 2 | Router, journal, BLE extension (D27–28) | [78 host tests](../tests/evidence/phase-02-host.md) passed | Deferred | Pending |
-| 3 | Encrypted diagnostic mesh, QR pins and receipts (D29–30) | Integrated verification in progress | Deferred | Pending |
+| 3 | Encrypted diagnostic mesh, QR pins and receipts (D29–30) | [98 integrated tests and independent source recheck](../tests/evidence/phase-03-host.md) passed | Deferred | Pending |
 | 4 | Not started | Not run | Not run | Pending |
 | 5 | Not started | Not run | Not run | Pending |
 | 6 | Not started | Not run | Not run | Pending |
@@ -116,4 +116,6 @@ Organizer check: run `python3 scripts/check_repository.py`. This verifies file p
 
 ## Combined sprint • 2027-01-01
 
-Phase 2 checkpoint `11b9111` implements the routing and persistence boundary with host fixture evidence. Phase 3 adds an encrypted service mode and QR exchange. The first integrated debug run passed 85 tests. SQLite fault injection, extended vectors, final verification and independent review follow the implementation checkpoint. The owner authorized this work while preserving all prior physical debt.
+- Codex, branch `phase-2-3-mesh-security` from `08c114d`. Phase 2 checkpoint `11b9111` implements direct-first routing, versioned frames and SQLite persistence. Phase 3 checkpoint `e1c7aee` adds QR pins, encrypted storage, signatures, HPKE and authenticated receipts. Independent source review and recheck covered the corrections in `f57fa3a`.
+- R02–R07, R09, R11–R13, R16–R17. Host portions of T09–T25 and the Phase 1 regression suite passed. 98 tests, zero skips, lint zero errors and six warnings, debug APK v2 signature and permissions checked. See [Phase 2](../tests/evidence/phase-02-host.md) and [Phase 3](../tests/evidence/phase-03-host.md) for commands, artifact hash, test details and limitations.
+- No ADB, devices, installs or publication in this sprint. K25–K29 remain open. The next gate requires the [three-device procedure](FIELD_TEST_GUIDE.md#combined-03-secure-lab-phone-acceptance), security evidence and owner review. Do not start later phases or use personal messages.
