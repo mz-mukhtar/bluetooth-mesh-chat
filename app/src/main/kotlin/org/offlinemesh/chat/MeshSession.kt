@@ -16,14 +16,52 @@ import java.util.UUID
 
 internal data class MeshView(
     val self: Contact,
+    val selfName: String,
     val pins: Map<Int, Contact>,
+    val names: Map<Int, String>,
+    val messages: List<ConversationItem>,
     val summary: String,
     val recent: List<String>,
 )
 
+internal data class ConversationItem(
+    val id: Id,
+    val contact: Id,
+    val text: String,
+    val created: Long,
+    val outgoing: Boolean,
+    val state: String,
+)
+
+internal fun messageState(row: Entry, now: Long, active: Set<Id> = emptySet()): String = when {
+    row.delivered -> "Delivered"
+    row.box == Box.SEEN || now >= row.expires -> "Expired"
+    row.box == Box.OUT && row.attempts.size == Limits.PEERS && row.attempts.values.all { it.total >= 8 } -> "Failed"
+    row.id in active -> "Sending"
+    row.attempts.values.any { it.accepted } -> "Forwarded"
+    else -> "Queued"
+}
+
+internal fun conversationItems(rows: List<Entry>, self: Id, now: Long,
+    active: Set<Id> = emptySet()): List<ConversationItem> =
+    rows.asSequence().filter { it.box == Box.IN || it.box == Box.OUT || it.box == Box.SEEN }
+        .filter { it.history != null && it.envelope?.header?.kind == Kind.TEXT }
+        .map { row ->
+            val header = checkNotNull(row.envelope).header
+            val outgoing = header.origin == self
+            ConversationItem(row.id, if (outgoing) header.destination else header.origin,
+                checkNotNull(row.history).bytes().decodeToString(), header.created, outgoing,
+                if (outgoing) messageState(row, now, active) else "Received")
+        }.distinctBy { it.id }.sortedByDescending { it.created }.take(120).toList()
+
 private fun Id.tag() = Id.digest(bytes()).fingerprint().take(8)
 
-private fun openVault(db: MeshDatabase): Vault {
+internal object DevelopmentMessagePolicy {
+    const val fixture = "fixture-0001"
+    fun permits(text: String) = text == fixture
+}
+
+internal fun openVault(db: MeshDatabase): Vault {
     val uri = "android-keystore://org.offlinemesh.chat.master.v1"
     val create = db.get("initialized") == null
     val master = if (create) AndroidKeystoreKmsClient.getOrGenerateNewAeadKey(uri)
@@ -51,7 +89,11 @@ internal class MeshSession(
     private val ready = mutableSetOf<PeerHandle>()
     private val greetings = mutableMapOf<PeerHandle, Hello>()
     private lateinit var vault: Vault
+    private lateinit var database: MeshDatabase
     private lateinit var router: Router
+    private lateinit var journal: SqlJournal
+    private var refreshView = true
+    private var lastViewAt = 0L
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun nextTask(): (suspend MeshSession.() -> Unit)? = select {
         queue.onReceive { it }
@@ -60,10 +102,12 @@ internal class MeshSession(
 
     private val job = CoroutineScope(Dispatchers.IO).launch {
         try {
-            writer.withLock {
+            MeshStorage.writer.withLock {
                 MeshDatabase(context.applicationContext, "mesh-v1.db").use { db ->
+                    database = db
                     vault = openVault(db)
-                    router = Router(vault.endpoint, SqlJournal(db, vault.protection), relay)
+                    journal = SqlJournal(db, vault.protection)
+                    router = Router(vault.endpoint, journal, relay)
                     val recovered = router.entries.count { it.pending }
                     if (recovered > 0) LabConsole.note("Recovered $recovered queued envelopes")
                     while (isActive) {
@@ -72,11 +116,17 @@ internal class MeshSession(
                         val expired = live - router.entries.count { it.pending }
                         if (expired > 0) LabConsole.note("Expired $expired queued envelopes")
                         schedule()
-                        show()
+                        val present = SystemClock.elapsedRealtime()
+                        if (refreshView || present - lastViewAt >= 30_000) {
+                            show()
+                            lastViewAt = present
+                            refreshView = false
+                        }
                         val task = nextTask() ?: continue
                         ensureActive()
                         router.tick(System.currentTimeMillis(), SystemClock.elapsedRealtime())
                         task()
+                        refreshView = true
                     }
                 }
             }
@@ -99,11 +149,40 @@ internal class MeshSession(
 
     fun pin(slot: Int, contact: Contact, previous: Id?) = submit {
         try {
-            vault.pin(slot, contact, previous)
+            database.transaction { vault.pin(slot, contact, previous) }
             LabConsole.note("Contact $slot verified")
         } catch (_: IllegalArgumentException) {
             LabConsole.note("Pin rejected · check contact and scan again")
         }
+    }
+
+    fun rename(slot: Int, name: String) = submit {
+        runCatching { vault.rename(slot, name.trim()) }
+            .onFailure { LabConsole.note("Contact name rejected") }
+    }
+
+    fun renameSelf(name: String) = submit {
+        runCatching { vault.renameSelf(name.trim()) }
+            .onFailure { LabConsole.note("Display name rejected") }
+    }
+
+    fun remove(slot: Int, expected: Id) = submit {
+        runCatching { database.transaction { vault.remove(slot, expected) } }
+            .onFailure { LabConsole.note("Contact removal failed") }
+    }
+
+    fun clearHistory() = submit {
+        router.clearLocalHistory()
+        LabConsole.note("Local message history cleared")
+    }
+
+    /** This development build accepts only the fixed synthetic payload at the service boundary. */
+    fun sendDraft(slot: Int, destination: Id, draft: String) {
+        if (!DevelopmentMessagePolicy.permits(draft)) {
+            LabConsole.note("Personal messages remain locked until security acceptance")
+            return
+        }
+        fixture(slot, destination)
     }
 
     fun fixture(slot: Int, destination: Id) = submit {
@@ -227,8 +306,14 @@ internal class MeshSession(
             }
             "${row.id.tag()} · $status"
         }
-        view.value = MeshView(vault.endpoint.self, vault.endpoint.contacts, summary, recent)
+        val live = rows.associateBy { it.id }
+        val archived = journal.history(120).map { saved ->
+            live[saved.id]?.copy(history = saved.history) ?: saved
+        }
+        val missing = rows.filter { it.history != null && archived.none { saved -> saved.id == it.id } }
+        view.value = MeshView(vault.endpoint.self, vault.localName, vault.endpoint.contacts, vault.names.toMap(),
+            conversationItems(archived + missing, vault.endpoint.identity, System.currentTimeMillis(),
+                router.activeTransfers), summary, recent)
+        MeshStorage.last.value = view.value
     }
-
-    private companion object { val writer = Mutex() }
 }

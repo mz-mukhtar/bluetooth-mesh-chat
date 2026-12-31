@@ -1,5 +1,7 @@
 # Reproducible physical field testing
 
+The [consolidated Phase 1–5 acceptance matrix](PHYSICAL_ACCEPTANCE_1_5.md) lists every deferred physical test, device count, controls, criteria, evidence and duration for the integrated build. Follow it when a third consenting device is available and the owner authorizes installation and ADB.
+
 Purpose: prove direct delivery, relay path, and time-separated paths on real phones without needing internet. For Phase 1–2 use synthetic text/bytes (e.g., fixture-0001). After security acceptance, use controlled test-only encrypted content; don't use personal conversations. Obtain consent from owners of all devices.
 
 ## Preparation

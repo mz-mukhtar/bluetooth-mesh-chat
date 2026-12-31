@@ -14,6 +14,46 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], manifest = Config.NONE)
 class SqlJournalTest {
+    @Test fun migratesVersionOneHistoryAndKeepsItAfterQueueExpiry() {
+        val context = RuntimeEnvironment.getApplication()
+        val master = KeysetHandle.generateNew(Suite.storage, RegistryConfiguration.get()).primitive<Aead>()
+        val data = mutableMapOf<String, ByteArray>()
+        val vault = Vault(master, true, data::get) { name, value -> data[name] = value }
+        val sender = SecureEndpoint(
+            KeysetHandle.generateNew(Suite.hpke, RegistryConfiguration.get()),
+            KeysetHandle.generateNew(Suite.signing, RegistryConfiguration.get()),
+        )
+        sender.pin(1, vault.endpoint.self, null) {}
+        val header = Header(Profile.SECURE, Kind.TEXT, Id(ByteArray(16) { 7 }),
+            sender.identity, vault.endpoint.identity, 1000)
+        val envelope = sender.seal(header, "fixture-0001".encodeToByteArray())
+        val entry = Entry(header.id, envelope.digest, Box.IN, 1000 + Limits.LIFE,
+            1000 + Limits.LIFE + Limits.SKEW, envelope, sender.identity, 1,
+            Id("fixture-0001".encodeToByteArray()))
+        val filename = "test-legacy-history.db"
+        val path = context.noBackupFilesDir.resolve(filename).absolutePath
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(path, null).use { raw ->
+            raw.execSQL("CREATE TABLE journal (id TEXT PRIMARY KEY, record BLOB NOT NULL)")
+            raw.execSQL("CREATE TABLE settings (name TEXT PRIMARY KEY, value BLOB NOT NULL)")
+            val id = java.util.Base64.getEncoder().encodeToString(entry.id.bytes())
+            raw.execSQL("INSERT INTO journal VALUES (?,?)", arrayOf(id, vault.protection.protect(id, entry.encode())))
+            raw.execSQL("INSERT INTO settings VALUES (?,?)", arrayOf("clock",
+                vault.protection.protect("clock", "1000".encodeToByteArray())))
+            raw.version = 1
+        }
+        MeshDatabase(context, filename).use { db ->
+            val journal = SqlJournal(db, vault.protection)
+            val router = Router(vault.endpoint, journal, true)
+            assertEquals(1, journal.history(120).size)
+            router.tick(1000 + Limits.LIFE, 0)
+            assertEquals(Box.SEEN, router.entries.single().box)
+            assertEquals("fixture-0001", journal.history(120).single().history!!.bytes().decodeToString())
+            router.clearLocalHistory()
+            assertTrue(journal.history(120).isEmpty())
+            assertNull(journal.load().second.single().history)
+        }
+    }
+
     @Test fun protectedRecordsSurviveReopenAndRollbackOnInterruptedReceiptCommit() {
         val context = RuntimeEnvironment.getApplication()
         val master = KeysetHandle.generateNew(Suite.storage, RegistryConfiguration.get()).primitive<Aead>()

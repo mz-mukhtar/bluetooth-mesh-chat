@@ -131,6 +131,7 @@ internal class LabService : Service(), LabPlatform {
         activeRun = null
         mesh?.stop()
         mesh = null
+        MeshStorage.last.value = MeshStorage.last.value?.copy(summary = "Mesh stopped")
         LabConsole.stop()
     }
 

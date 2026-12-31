@@ -60,4 +60,6 @@ For sequential collaboration:
 
 ## Combined sprint host additions
 
+Phase 4–5 retains the pinned SDK and dependencies. Build `0.4-5-prototype` with the existing Gradle command. Database version 2 adds an encrypted, capped endpoint history archive and migrates version 1 without deleting queues, pins or keysets. The current build restricts the secure service to fixed synthetic test traffic. Review [Phase 4](../tests/evidence/phase-04-host.md) and [Phase 5](../tests/evidence/phase-05-host.md) host evidence before any owner-authorized device session.
+
 Use the same SDK 35, Java and Gradle versions. First build needs Maven downloads for Tink Android 1.24.0, ZXing core 3.6.0, CameraX 1.4.2 and test-only Robolectric 4.18.1 (MIT). Robolectric additionally caches its instrumented API 35 Android jar during the first SQLite test. Allow build-time Maven access for this step. Camera permission is optional for scanning a contact in the encrypted diagnostic session. The APK has no network permission. See [dependency review](SECURITY_DESIGN.md).

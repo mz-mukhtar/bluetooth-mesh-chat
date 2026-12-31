@@ -1,9 +1,11 @@
 # Progress and agent handoff
 
 Baseline date: 2026-12-31
-Active phase: combined 2 and 3 — implementation and host checks complete. Stopped at the physical and owner review gates.
+Active phase: combined 4 and 5 — software implementation complete, physical and owner gates pending.
 
 On 2027-01-01 the owner authorized both milestones from `08c114d` on a new local branch, `phase-2-3-mesh-security`. This exception to sequential gating defers all outstanding Phase 1 phone checks and acceptance. Physical work and ADB are outside this sprint. T01, C for T02/T03, T05, range loss for T06, all three T07 cases and notification Stop for T08 remain due. T04 passed on A/B with owner review pending. All three owner gates remain open.
+
+The owner then authorized combined Phase 4–5 development from `a1c9471` on `phase-4-5-reliability-ux`. The third phone is unavailable. All remaining physical acceptance for Phases 1–5 is deferred. Earlier screen-on A/B evidence remains valid for that build and needs integrated-build regression. No gate is accepted by this authorization.
 
 Phase 1 baseline status: Phase 0 accepted. Phase 1 implementation, independent review, corrective changes and host verification are complete. Transport defects found in the two-device smoke test are corrected and passed the screen-on retest. Offline and locked-screen tests and the owner gate are pending.
 
@@ -14,8 +16,7 @@ Phase 1 baseline status: Phase 0 accepted. Phase 1 implementation, independent r
 | 2 | Router, journal, BLE extension (D27–28) | [78 host tests](../tests/evidence/phase-02-host.md) passed | Deferred | Pending |
 | 3 | Encrypted diagnostic mesh, QR pins and receipts (D29–30) | [98 integrated tests and independent source recheck](../tests/evidence/phase-03-host.md) passed | Deferred | Pending |
 | 4 | Software lifecycle checkpoint | [100 JVM tests, build and lint passed](../tests/evidence/phase-04-host.md) | NOT RUN, third device unavailable | Pending |
-| 4 | Not started | Not run | Not run | Pending |
-| 5 | Not started | Not run | Not run | Pending |
+| 5 | Messaging prototype and protected history | [103 JVM tests, build and lint passed](../tests/evidence/phase-05-host.md) | NOT RUN, third device unavailable | Pending |
 | 6 | Not started | Not run | Not run | Pending |
 | 7 | Not started | Not run | Not run | Pending |
 | 8 | Deferred | Not run | Not run | Pending |

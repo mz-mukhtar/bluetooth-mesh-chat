@@ -1,6 +1,6 @@
 # Bluetooth Mesh Lab
 
-Debug APK for direct BLE fixtures and encrypted mesh tests. Start encrypted mesh with relay off or explicitly opt in to relay. Exchange contact QR codes both ways, compare full fingerprints, pin a numbered destination and send a synthetic fixture. Stop before changing modes. Only a verified endpoint receipt confirms delivery.
+Development APK with Chats, Contacts, Settings and Diagnostics. Start encrypted mesh with relay off or explicitly opt in. Exchange contact QR codes both ways, compare complete fingerprints and pin a numbered destination. The composer only sends the fixed synthetic fixture while security acceptance is pending. Local history and contact names use protected storage. Only a verified endpoint receipt confirms delivery.
 
 In the insecure direct lab, the app retains Phase 1 controls. The Compose screen shows
 permissions, scanner and advertiser availability, ready peers, GATT role/MTU,

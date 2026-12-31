@@ -4,6 +4,10 @@
 
 The foreground service continues to own BLE and the secure actor independently of the activity. A run UUID gates late adapter and storage callbacks. The controller also gates a late fatal callback by generation and makes Stop idempotent. Service Stop cancels the actor and adapter, including queued callbacks and GATT resources. The actor reports recovered and expired queue counts without payloads or identifiers. Its bounded five-second idle check is event-interrupted, uses no wake lock, and may be deferred by device sleep. The previous natural-sleep test remains the primary physical evidence.
 
+## Phase 5 data and screens
+
+The Compose application has Chats, Contacts, Settings and a separate Diagnostics screen. Activity recreation changes navigation state while the foreground service owns BLE, routing and cryptography. `MeshStorage` serializes a protected read-only library load with the secure actor and restores local history when the service is stopped. The active actor publishes a bounded view of at most 120 decrypted display entries. Names and history remain encrypted in app-private storage; a theme preference stores only the appearance choice. Contact slots remain stable and map to cryptographic routing IDs. The contact name has no identity authority. The archive holds at most 256 encrypted endpoint entries. Its table is created by SQLite migration v1→v2 and existing live history is copied after keyset unlock. The router journal stays authoritative for retries, replay and delivery.
+
 Status: overall design baseline, with the Phase 1 implementation boundary described below. Goals R01–R20 and decisions D01–D26.
 
 ## Component model

@@ -12,6 +12,12 @@ import org.offlinemesh.core.MeshFrame.*
 import kotlin.random.Random
 
 class SecurityTest {
+    @Test fun syntheticBoundaryRejectsPersonalDrafts() {
+        assertTrue(DevelopmentMessagePolicy.permits("fixture-0001"))
+        assertFalse(DevelopmentMessagePolicy.permits("hello"))
+        assertFalse(DevelopmentMessagePolicy.permits("fixture-0001 extra"))
+    }
+
     private val privateB = KeysetHandle.generateNew(Suite.hpke, RegistryConfiguration.get())
     private fun endpoint(key: KeysetHandle = KeysetHandle.generateNew(Suite.hpke, RegistryConfiguration.get())) =
         SecureEndpoint(key, KeysetHandle.generateNew(Suite.signing, RegistryConfiguration.get()))
@@ -124,9 +130,13 @@ class SecurityTest {
         val records = mutableMapOf<String, ByteArray>()
         val first = Vault(key, true, records::get) { n, bytes -> records[n] = bytes }
         first.pin(1, c.self, null)
+        first.rename(1, "Test contact")
+        first.renameSelf("Test device")
         val second = Vault(key, false, records::get) { _, _ -> fail() }
         assertEquals(first.endpoint.identity, second.endpoint.identity)
         assertEquals(c.identity, second.endpoint.contacts[1]!!.id)
+        assertEquals("Test contact", second.names[1])
+        assertEquals("Test device", second.localName)
         val body = "fixture-0001".encodeToByteArray()
         val row = first.protection.protect("row", body)
         assertFalse(row.decodeToString().contains("fixture-0001"))

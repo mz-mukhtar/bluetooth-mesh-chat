@@ -13,8 +13,8 @@ android {
         applicationId = "org.offlinemesh.chat"
         minSdk = 31
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3-secure-lab"
+        versionCode = 4
+        versionName = "0.4-5-prototype"
     }
 
     compileOptions {

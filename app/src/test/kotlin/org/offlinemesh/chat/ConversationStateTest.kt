@@ -1,0 +1,25 @@
+package org.offlinemesh.chat
+
+import org.junit.Assert.*
+import org.junit.Test
+import org.offlinemesh.core.*
+import java.util.UUID
+
+class ConversationStateTest {
+    @Test fun labelsFollowDurableReceiptAndActualTransferState() {
+        val origin = Id(ByteArray(32) { 1 })
+        val destination = Id(ByteArray(32) { 2 })
+        val header = Header(Profile.MESH_LAB, Kind.TEXT, Id(ByteArray(16) { 3 }),
+            origin, destination, 1000, lifetime = 10_000)
+        val envelope = Envelope(header, Id("fixture-0001".encodeToByteArray()), Id(byteArrayOf()))
+        val row = Entry(header.id, envelope.digest, Box.OUT, 11_000, 20_000,
+            envelope, history = Id("fixture-0001".encodeToByteArray()))
+        assertEquals("Queued", messageState(row, 2000))
+        assertEquals("Sending", messageState(row, 2000, setOf(row.id)))
+        val accepted = row.copy(attempts = mapOf(destination to Attempt(UUID(0, 1), 1, 1, 3000, true)))
+        assertEquals("Forwarded", messageState(accepted, 2000))
+        assertEquals("Delivered", messageState(accepted.copy(delivered = true), 2000))
+        assertEquals("Expired", messageState(row.copy(box = Box.SEEN), 12_000))
+        assertEquals(1, conversationItems(listOf(row, row), origin, 2000).size)
+    }
+}

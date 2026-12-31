@@ -91,6 +91,12 @@ internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) :
         pins[slot] = candidate
     }
 
+    fun remove(slot: Int, expected: Id, persist: () -> Unit) {
+        require(pins[slot]?.id == expected)
+        persist()
+        pins.remove(slot)
+    }
+
     override fun pinned(destination: Id) = pins.values.any { it.id == destination }
 
     override fun seal(header: Header, payload: ByteArray): Envelope {
@@ -130,6 +136,9 @@ internal class Vault(
     private val read: (String) -> ByteArray?,
     private val write: (String, ByteArray) -> Unit,
 ) {
+    var localName = "You"
+        private set
+    val names = mutableMapOf<Int, String>()
     private fun key(name: String, parameters: Parameters): KeysetHandle {
         val aad = "OfflineMesh/Keyset/v1/$name".encodeToByteArray()
         val bytes = read(name)
@@ -144,11 +153,18 @@ internal class Vault(
     val protection = LocalProtection(key("storage", Suite.storage).primitive())
 
     init {
+        read("localName")?.let { localName = protection.recover("localName", it).decodeToString() }
         for (slot in 1..4) {
             val name = "pin$slot"
             val saved = read(name) ?: continue
-            val contact = Contact.parse(protection.recover(name, saved).decodeToString())
+            val encoded = protection.recover(name, saved).decodeToString()
+            if (encoded.isEmpty()) continue
+            val contact = Contact.parse(encoded)
             endpoint.pin(slot, contact, null) {}
+            read("name$slot")?.let {
+                val alias = protection.recover("name$slot", it).decodeToString()
+                if (alias.isNotEmpty()) names[slot] = alias
+            }
         }
     }
 
@@ -156,6 +172,32 @@ internal class Vault(
         endpoint.pin(slot, candidate, replacing) {
             val name = "pin$slot"
             write(name, protection.protect(name, candidate.qr.encodeToByteArray()))
+            if (replacing != null && replacing != candidate.id) {
+                write("name$slot", protection.protect("name$slot", byteArrayOf()))
+            }
         }
+        if (replacing != null && replacing != candidate.id) names.remove(slot)
+    }
+
+    fun rename(slot: Int, alias: String) {
+        require(endpoint.contacts[slot] != null && alias.length in 1..40 && alias.none { it.isISOControl() })
+        val name = "name$slot"
+        write(name, protection.protect(name, alias.encodeToByteArray()))
+        names[slot] = alias
+    }
+
+    fun renameSelf(alias: String) {
+        require(alias.length in 1..40 && alias.none { it.isISOControl() })
+        write("localName", protection.protect("localName", alias.encodeToByteArray()))
+        localName = alias
+    }
+
+    fun remove(slot: Int, expected: Id) {
+        endpoint.remove(slot, expected) {
+            val name = "pin$slot"
+            write(name, protection.protect(name, byteArrayOf()))
+            write("name$slot", protection.protect("name$slot", byteArrayOf()))
+        }
+        names.remove(slot)
     }
 }

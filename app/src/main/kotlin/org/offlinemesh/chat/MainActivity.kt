@@ -10,6 +10,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -44,6 +46,7 @@ import org.offlinemesh.core.PeerHandle
 
 class MainActivity : ComponentActivity() {
     private var access by mutableStateOf(LabAccess(emptyList(), null))
+    private var storageError by mutableStateOf<String?>(null)
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
     private val enableBluetooth = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
 
@@ -51,19 +54,26 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         refresh()
+        lifecycleScope.launch {
+            if (LabConsole.state.value.mesh == null) {
+                runCatching { MeshStorage.load(this@MainActivity) }
+                    .onFailure { storageError = "Protected identity unavailable. Check device unlock and storage." }
+            }
+        }
         setContent {
             val state by LabConsole.state.collectAsState()
             MaterialTheme(
                 colorScheme = if (isSystemInDarkTheme()) darkColorScheme(primary = Color(0xFF87D6C5))
                 else lightColorScheme(primary = Color(0xFF12685B)),
             ) {
-                LabScreen(
-                    state, access, ::enableLab, { command(LabService.STOP) },
-                    ::requestAccess, ::openSettings,
-                    { peer, kind -> command(LabService.SEND, peer, kind) },
-                    { peer, mode -> command(LabService.ARM, peer, mode = mode) },
-                    { command(LabService.CANCEL) },
-                )
+                MessengerScreen(state, access, storageError, ::enableLab,
+                    { command(LabService.STOP) }, ::requestAccess, ::openSettings) {
+                    LabScreen(state, access, ::enableLab, { command(LabService.STOP) },
+                        ::requestAccess, ::openSettings,
+                        { peer, kind -> command(LabService.SEND, peer, kind) },
+                        { peer, mode -> command(LabService.ARM, peer, mode = mode) },
+                        { command(LabService.CANCEL) })
+                }
             }
         }
     }

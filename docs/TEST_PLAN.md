@@ -4,6 +4,10 @@
 
 The controller regression suite now checks that a late fatal callback from a previous run cannot stop a new session and that repeated Stop ends one run once. Existing timer tests advance uptime and elapsed clocks separately. Router and SQLite tests continue to cover restart, expiry, retry and atomic receipt handling. T26–T33 physical portions remain NOT RUN and are listed in the field guide. A JVM timer advance is no evidence of Bluetooth operation during Doze.
 
+## Phase 5 host checkpoint
+
+SecurityTest checks encrypted local names across Vault restart and the fixed synthetic service policy. SqlJournalTest exercises migration from a version 1 database, protected archive retention after expiry and history clearing. ConversationStateTest checks queued, sending, forwarded, delivered and expired labels from authoritative rows and duplicate display suppression. Existing router receipt-forgery and replay tests continue to gate Delivered. These host results support parts of T34–T38. Compose accessibility, camera, permission prompts and actual BLE service behavior remain physical acceptance tasks.
+
 Status: planned, no Android build or physical measurement in Phase 0. The owner approves each gate. Where test fixtures simulate behavior, label them as simulation; an emulator cannot substitute for physical radio evidence. Test results distinguish pass, fail, blocked, not run and inconclusive.
 
 ## Test matrix

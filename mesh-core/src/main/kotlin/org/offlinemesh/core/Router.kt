@@ -27,7 +27,14 @@ class Router(
 ) {
     private val rows = linkedMapOf<Id, Entry>()
     val entries get() = rows.values.toList()
+    val activeTransfers: Set<Id> get() = flights.values.mapTo(mutableSetOf()) { it.id }
     fun hasSeen(id: Id) = id in rows
+    fun clearLocalHistory() {
+        val store = journal as HistoryJournal
+        val changed = rows.values.filter { it.history != null }.map { it.copy(history = null) }
+        store.clearHistory(now, changed)
+        changed.forEach { rows[it.id] = it }
+    }
     var clockReady = false
         private set
     private var now = 0L

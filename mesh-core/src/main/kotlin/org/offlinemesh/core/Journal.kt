@@ -108,3 +108,8 @@ interface Journal {
     fun load(): Pair<Long, List<Entry>>
     fun apply(now: Long, changes: List<Entry>, deletes: List<Id>)
 }
+
+interface HistoryJournal : Journal {
+    fun history(limit: Int): List<Entry>
+    fun clearHistory(now: Long, changes: List<Entry>)
+}

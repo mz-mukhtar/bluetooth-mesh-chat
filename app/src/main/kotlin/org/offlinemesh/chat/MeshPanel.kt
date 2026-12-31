@@ -99,7 +99,7 @@ internal fun MeshPanel(mesh: MeshSession) {
 }
 
 @Composable
-private fun Scanner(done: (Contact?) -> Unit) {
+internal fun Scanner(done: (Contact?) -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
     val preview = remember { PreviewView(context) }

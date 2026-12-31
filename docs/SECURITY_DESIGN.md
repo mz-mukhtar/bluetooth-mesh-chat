@@ -51,6 +51,8 @@ Non-goals / explicit limits: anonymity or metadata confidentiality, traffic anal
 
 ## Implemented v1 secure profile
 
+The Phase 5 development interface enforces a fixed synthetic message at the secure service boundary. A draft with other content cannot call the router. Host tests can still exercise arbitrary synthetic Unicode and length boundaries through the protocol API. Decrypted history appears only in process memory and the protected local archive. The archive duplicates endpoint history under record-specific AEAD and is capped at 256. Clearing it preserves message IDs and replay protection. The QR panel and conversation UI expose the full public fingerprint for explicit comparison. Replacing a verified key clears its local alias and suspends queued messages to the old identity. Earlier relayed copies remain possible until expiry.
+
 The secure session accepts only HELLO mode 2. The service exposes a fixed 12-byte synthetic fixture and four numbered pin slots. An explicitly separate mode runs Phase 1 fixtures. Routing fixtures with clear bodies exist in test sources. Link and mesh greetings are unverified. Advertisements omit the device identity. Peers learn a persistent routing identifier during mesh greeting and can correlate it across sessions.
 
 ### Keys and identity

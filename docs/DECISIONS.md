@@ -4,6 +4,12 @@
 
 On 2027-01-01 the owner authorized combined Phase 4 and 5 development with all earlier physical gates deferred. D31 keeps the user-started connected-device foreground service and the existing low-power filtered scan. The service and controller reject callbacks belonging to an ended session. The secure actor checks timers every five seconds while idle, and link events wake it immediately. No wake lock or automatic restart was added. Physical energy and screen-off behavior remain unmeasured.
 
+## Phase 5 software checkpoint
+
+D32 retains four existing verified pin slots and adds encrypted local names. The on-disk journal advances from SQLite version 1 to 2 by creating a bounded encrypted history archive. Existing inbox and outbox entries are copied into it after the stored keyset opens. The migration preserves message IDs, pins, keys, queues and receipt state. Clearing history removes archive rows and local plaintext history fields without deleting the routing journal or identity. An expired local message remains in the archive until the oldest-first 256-entry cap removes it.
+
+D33 keeps a hard-coded fixed synthetic message policy at the secure session boundary in the current development build. The conversation composer accepts drafts, but only `fixture-0001` can be submitted over BLE. Enabling personal text requires a later owner-approved code change after security acceptance. Diagnostic insecure fixtures remain in a separate profile.
+
 Baseline 2026-12-31. "Established" reflects owner direction; "proposed baseline" is a reasoned default to use for planning, pending owner confirmation and actual device evidence; "deferred" requires a later decision. Significant changes require an ADR and owner approval.
 
 | ID | Status | Decision and rationale |
