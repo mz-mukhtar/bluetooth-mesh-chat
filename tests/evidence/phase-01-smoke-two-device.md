@@ -60,3 +60,9 @@ Acknowledgment latency (sender's clock, ms, min / median / max):
 | T08 | FAIL (partial) | Local cleanup works; the other device keeps the link. Notification Stop not run |
 
 Not run: B's events after A's restart, background and return, notification Stop, Bluetooth off and on, airplane mode, out-of-range disconnect, and every T07 case. No fatal exception or ANR appeared on either device.
+
+## Addendum, read before reinstalling
+
+B's event list, read at about 00:36 on 2027-01-01, showed that the stale entry
+from A's stopped session (00:17:50) stayed until a 1 KiB send to it failed with
+`status 4` at about 00:32. It therefore lasted about 14 minutes.

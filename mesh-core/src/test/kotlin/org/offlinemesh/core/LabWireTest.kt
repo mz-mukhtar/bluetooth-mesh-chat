@@ -8,13 +8,13 @@ class LabWireTest {
     @Test
     fun referenceFixtureAndAllKindsRoundTrip() {
         val fixture = LabFrame.Payload(LabFixture(1, FixtureKind.ASCII))
-        assertArrayEquals(byteArrayOf(0, 7, 0, 8, 0, 0, 0, 1, 1, 66, 76, 69), LabWire.encode(fixture))
-        assertArrayEquals(byteArrayOf(0, 5, 0, 4, 0, 0, 0, 1), LabWire.encode(LabFrame.Accepted(1)))
+        assertArrayEquals(byteArrayOf(1, 7, 0, 8, 0, 0, 0, 1, 1, 66, 76, 69), LabWire.encode(fixture))
+        assertArrayEquals(byteArrayOf(1, 5, 0, 4, 0, 0, 0, 1), LabWire.encode(LabFrame.Accepted(1)))
         for (kind in FixtureKind.entries) {
             val frame = LabFrame.Payload(LabFixture(20, kind))
             assertEquals(frame, LabWire.decode(LabWire.encode(frame)))
         }
-        val hello = LabFrame.Hello(UUID(9, 10))
+        val hello = LabFrame.Hello(UUID(9, 10), 180)
         assertEquals(hello, LabWire.decode(LabWire.encode(hello)))
     }
 
@@ -23,7 +23,7 @@ class LabWireTest {
         val fixture = LabWire.encode(LabFrame.Payload(LabFixture(1, FixtureKind.UNICODE)))
         assertNull(LabWire.decode(fixture.copyOf(fixture.size - 1)))
         assertNull(LabWire.decode(fixture + 0.toByte()))
-        assertNull(LabWire.decode(fixture.copyOf().apply { this[0] = 1 }))
+        assertNull(LabWire.decode(fixture.copyOf().apply { this[0] = 0 }))
         assertNull(LabWire.decode(fixture.copyOf().apply { this[1] = 2 }))
         assertNull(LabWire.decode(fixture.copyOf().apply { this[lastIndex] = 0 }))
         assertNull(LabWire.decode(ByteArray(4097)))

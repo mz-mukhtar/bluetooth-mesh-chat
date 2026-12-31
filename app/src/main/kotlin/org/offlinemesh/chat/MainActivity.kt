@@ -174,7 +174,7 @@ private fun LabScreen(
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Peer ${peer.alias}", style = MaterialTheme.typography.titleMedium)
-                            Text("${peer.role.name.lowercase()} · MTU ${peer.mtu} · Ready")
+                            Text("${peer.role.name.lowercase()} · MTU ${peer.mtu} · chunk ${peer.chunk} · Ready")
                             for (kind in FixtureKind.entries) {
                                 OutlinedButton(onClick = { send(peer.peer, kind) }) {
                                     Text("Send ${kind.label} · ${kind.size} B")

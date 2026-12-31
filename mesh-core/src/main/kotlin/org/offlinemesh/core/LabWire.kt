@@ -25,25 +25,28 @@ data class LabFixture(val number: Int, val kind: FixtureKind) {
 }
 
 internal sealed interface LabFrame {
-    data class Hello(val session: UUID) : LabFrame
+    /** [maxValue] is the largest characteristic value the sender's end of the link can carry. */
+    data class Hello(val session: UUID, val maxValue: Int) : LabFrame
     data class Payload(val fixture: LabFixture) : LabFrame
     data class Accepted(val number: Int) : LabFrame
     data object Error : LabFrame
 }
 
 internal object LabWire {
-    const val VERSION = 0
+    const val VERSION = 1
+    private const val MODE_LAB = 0
     const val MAX_FRAME = 4096
     private const val HEADER = 4
     private const val BOTH_ROLES = 3
 
     fun encode(frame: LabFrame): ByteArray = when (frame) {
-        is LabFrame.Hello -> frame(1, 20).apply {
-            put(VERSION.toByte())
+        is LabFrame.Hello -> frame(1, 22).apply {
+            put(MODE_LAB.toByte())
             putLong(frame.session.mostSignificantBits)
             putLong(frame.session.leastSignificantBits)
             putShort(MAX_FRAME.toShort())
             put(BOTH_ROLES.toByte())
+            putShort(frame.maxValue.toShort())
         }.array()
         is LabFrame.Payload -> frame(7, 5 + frame.fixture.kind.size).apply {
             putInt(frame.fixture.number)
@@ -66,10 +69,12 @@ internal object LabWire {
         if (size != buffer.remaining()) return null
         return when (type) {
             1 -> {
-                if (size != 20 || buffer.get().toInt() != VERSION) return null
+                if (size != 22 || buffer.get().toInt() != MODE_LAB) return null
                 val session = UUID(buffer.long, buffer.long)
                 if (buffer.short.toInt() != MAX_FRAME || buffer.get().toInt() != BOTH_ROLES) return null
-                LabFrame.Hello(session)
+                val maxValue = buffer.short.toInt()
+                if (maxValue !in ValueSize.BASELINE..Chunks.MAX_VALUE) return null
+                LabFrame.Hello(session, maxValue)
             }
             5 -> if (size == 4) buffer.int.takeIf { it > 0 }?.let(LabFrame::Accepted) else null
             6 -> if (size == 1 && buffer.get().toInt() != 0) LabFrame.Error else null

@@ -10,7 +10,7 @@ class AssemblyTest {
         index: Int = 0,
         count: Int = 1,
         size: Int = 10,
-        version: Int = 0,
+        version: Int = LabWire.VERSION,
         flags: Int = 0,
     ): ByteArray = ByteBuffer.allocate(10 + size)
         .put(version.toByte()).put(flags.toByte()).putInt(id)
@@ -23,7 +23,7 @@ class AssemblyTest {
 
     @Test
     fun rejectsBadChunkHeadersAndSizes() {
-        assertInvalid(chunk(1, version = 1))
+        assertInvalid(chunk(1, version = 0))
         assertInvalid(chunk(1, flags = 1))
         assertInvalid(chunk(0))
         assertInvalid(chunk(-1))

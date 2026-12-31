@@ -1,6 +1,6 @@
 # Mesh protocol — v0 design contract
 
-Status: implemented Phase 1 LAB_V0 profile with phone verification pending. The routing schema and secure envelope sections remain design drafts for Phases 2 and 3. Maintain a versioned spec and fixtures when changing format.
+Status: implemented Phase 1 lab profile, wire version 1, with device verification of the corrections pending. The routing schema and secure envelope sections remain design drafts for Phases 2 and 3. Maintain a versioned spec and fixtures when changing format.
 
 ## Goals and responsibilities
 
@@ -104,26 +104,36 @@ The numerical defaults are starting hypotheses. Add config tests and simulator e
 
 Round trip, minimum/maximum, truncated/oversized/unknown frames, invalid fragments, reassembly timeout/disconnect, duplicate ID and collision, cyclic graph, no-link and delayed path, hop cutoff, expiration/clock adjustment, receipt verification, exactly-once inbox effect, queue limits, retry budgets, direct preference and failure fallback. Use deterministic fixtures and clocks. Record schema and hex fixtures without real data as implementation advances.
 
-## Phase 1 LAB_V0 wire profile
+## Phase 1 lab wire profile (version 1)
 
 Keep the three proposed GATT UUIDs. Use connectable legacy advertising with just the
 service UUID, write-with-response RX, and indicated TX enabled by CCCD. GATT status
 and LAB link acceptance are separate. All multibyte values are big-endian.
 
-- Chunk version and flags are both zero. Transfer IDs are positive 31-bit integers
+Version 1 replaces the version 0 draft used by build `0.1-lab`, which had no
+capacity field in HELLO and failed on real devices. The versions do not
+interoperate: a version 1 build rejects version 0 chunks. Install the same build
+on every test device.
+
+- Chunk version is 1 and flags are zero. Transfer IDs are positive 31-bit integers
   encoded in the u32 field, starting at 1 per connection and direction. Counts are
   1–512. One ordered assembly per direction. Exact repeats of fragments in the
   current or most recently completed transfer are ignored. Conflicts, gaps,
   overflow, and a 30-second assembly deadline terminate the link.
-- Transmit chunk value size is at most min(512, negotiated ATT MTU minus 3).
-  Use MTU 23 until a successful callback. A capacity change after setup closes
-  the link to prevent changes to an in-flight transfer's fragment sizing.
-- The logical frame header is version 0, type u8, payload length u16. HELLO (1)
+- The logical frame header is version 1, type u8, payload length u16. HELLO (1)
   contains mode u8 (0 for LAB), a 16-byte random session UUID, maximum total frame
-  size u16 (4096), and capabilities u8 (bits 0 and 1 for central and peripheral).
-  Both HELLOs must complete before application sends. Session UUIDs change on each
-  service start. Among two ready links the smaller UUID in unsigned byte order
-  is the preferred initiator. UUIDs are unverified.
+  size u16 (4096), capabilities u8 (bits 0 and 1 for central and peripheral), and
+  maximum characteristic value u16 (20–512). Both HELLOs must complete before
+  application sends. Session UUIDs change on each service start. Among two ready
+  links the smaller UUID in unsigned byte order is the preferred initiator. UUIDs
+  are unverified.
+- **Value size.** Each end's own limit is its reported ATT MTU minus 3, at least 20
+  and at most 180. HELLO is always chunked into 20-byte values and carries the
+  sender's limit. Every later transfer uses the smaller of the two ends' limits.
+  The 180 cap is provisional (D23), not a measured optimum. A transfer keeps the
+  size it was split with; a larger limit applies from the next one. A report that
+  falls below the advertised limit or below the transfer in progress closes the
+  link. Receivers still accept values up to 512 and validate every frame in full.
 - LAB_PAYLOAD (7) contains positive fixture number u32 (31-bit range), fixture
   kind u8 (1 ASCII, 2 Unicode, 3 multi-fragment), and exact expected fixture
   bytes. Fixtures are UTF-8 `BLE`, UTF-8 `Δ✓`, and the byte pattern 0 through
@@ -136,11 +146,20 @@ and LAB link acceptance are separate. All multibyte values are big-endian.
   Each link retains at most eight queued acknowledgments and accepts at most
   24 fixtures per 10-second window. The session retains the most recent 256
   fixture numbers by peer UUID and checks conflicts within that window.
+- **Incoming links.** A server connection report alone creates nothing, because
+  Android also reports the device's own outgoing connections there. A peripheral
+  link is admitted when the remote writes the TX CCCD to enable indications. Up
+  to 16 unsubscribed connections are remembered, with their MTU, holding no link.
+- **Duplicates and redialling.** The address a HELLO arrived on or was dialled at
+  is mapped to that session UUID for ten minutes, at most 32 entries, in memory
+  only. It is not dialled while a ready link to that session exists.
+- **Service change.** A central that receives a GATT service change drops every
+  link to that device. Android sends no disconnect when only the peer's lab stops.
 - The adapter caps live GATT links at four including setup, central setup at
   one, asynchronous callback work at 64, and backoff entries at 32. A fresh
   filtered discovery triggers each connection attempt, with at least a second
   between outbound attempts and exponential per-device cooldowns. GATT setup
   stages time out after 12 seconds, a chunk operation after 5 seconds, and an
   unaccepted outgoing fixture after 30 seconds.
-- Reference fixture #1 (ASCII) is `00 07 00 08 00 00 00 01 01 42 4c 45`.
-  Acceptance #1 is `00 05 00 04 00 00 00 01`.
+- Reference fixture #1 (ASCII) is `01 07 00 08 00 00 00 01 01 42 4c 45`.
+  Acceptance #1 is `01 05 00 04 00 00 00 01`.

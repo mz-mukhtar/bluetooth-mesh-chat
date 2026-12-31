@@ -1,6 +1,6 @@
 # Architecture baseline
 
-Status: overall design baseline, with the Phase 1 implementation boundary described below. Goals R01–R20 and decisions D01–D22.
+Status: overall design baseline, with the Phase 1 implementation boundary described below. Goals R01–R20 and decisions D01–D26.
 
 ## Component model
 
@@ -82,7 +82,7 @@ Start with max 4 simultaneous peers, 256 cached relay envelopes or 1 MiB, bounde
 ## Phase 1 implementation boundary
 
 The Android BLE adapter lives in the `app` module's `ble` package. It
-implements the `mesh-core` transport port. The JVM module owns LAB_V0 framing,
+implements the `mesh-core` transport port. The JVM module owns lab framing, value sizing, admission and address memory,
 fixture verification and link state. A user-started connected-device service owns
 the adapter and its in-memory diagnostics. UI and radio callbacks are serialized
 on the main looper. The Compose UI offers fixed fixtures and a bounded, explicit

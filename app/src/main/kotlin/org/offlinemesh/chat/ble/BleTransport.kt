@@ -32,9 +32,12 @@ import org.offlinemesh.core.FixtureLedger
 import org.offlinemesh.core.LabFixture
 import org.offlinemesh.core.LabLink
 import org.offlinemesh.core.LinkRole
+import org.offlinemesh.core.PeerAddressBook
 import org.offlinemesh.core.PeerHandle
+import org.offlinemesh.core.ServerAdmission
 import org.offlinemesh.core.Transport
 import org.offlinemesh.core.TransportEvent
+import org.offlinemesh.core.ValueSize
 import org.offlinemesh.core.replacesExisting
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -45,7 +48,6 @@ private val SERVICE = UUID.fromString("95143e76-185e-4f61-8788-29cabbdf329a")
 private val RX = UUID.fromString("95143e77-185e-4f61-8788-29cabbdf329a")
 private val TX = UUID.fromString("95143e78-185e-4f61-8788-29cabbdf329a")
 private val CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
-private const val DEFAULT_MTU = 23
 private const val MAX_LINKS = 4
 private const val MAX_CALLBACKS = 64
 private const val OPERATION_MS = 12_000L
@@ -59,13 +61,13 @@ internal class BleTransport(
     private val event: (TransportEvent) -> Unit,
     private val fatal: (String) -> Unit,
 ) : Transport {
-    private enum class Phase { CONNECTING, MTU, DISCOVERY, SUBSCRIBE, WAIT_CCCD, HELLO, READY }
+    private enum class Phase { CONNECTING, MTU, DISCOVERY, SUBSCRIBE, HELLO, READY }
 
     private class Link(val device: BluetoothDevice, val handle: PeerHandle, val role: LinkRole) {
         var phase = Phase.CONNECTING
         var deadline = 0L
         var writeDeadline = 0L
-        var mtu = DEFAULT_MTU
+        var mtu = ValueSize.DEFAULT_MTU
         var client: BluetoothGatt? = null
         var rx: BluetoothGattCharacteristic? = null
         var wire: LabLink? = null
@@ -81,6 +83,11 @@ internal class BleTransport(
     private val callbackOverflow = AtomicBoolean()
     private val links = linkedMapOf<PeerHandle, Link>()
     private val incoming = mutableMapOf<BluetoothDevice, Link>()
+    private val admission = ServerAdmission<BluetoothDevice>(MAX_LINKS)
+    private val addresses = PeerAddressBook(::now)
+
+    /** Clients of dropped links whose physical connection another link still uses. */
+    private val parked = mutableListOf<Pair<BluetoothDevice, BluetoothGatt>>()
     private val backoffs = LinkedHashMap<BluetoothDevice, Backoff>()
     private lateinit var serviceTx: BluetoothGattCharacteristic
     private var scanner: BluetoothLeScanner? = null
@@ -158,12 +165,15 @@ internal class BleTransport(
         runCatching { scanner?.stopScan(scanCallbacks) }
         runCatching { advertiser?.stopAdvertising(advertiseCallbacks) }
         links.values.toList().forEach { drop(it, null) }
+        parked.map { it.first }.distinct().forEach(::releaseParked)
         runCatching { server?.close() }
         scanner = null
         advertiser = null
         server = null
         indicating = null
         backoffs.clear()
+        admission.clear()
+        addresses.clear()
     }
 
     override fun send(peer: PeerHandle, fixture: LabFixture): Boolean {
@@ -217,15 +227,19 @@ internal class BleTransport(
     private fun drop(link: Link, reason: String?) {
         if (links.remove(link.handle) == null) return
         if (indicating === link) indicating = null
+        // Two logical links can share one physical connection. Removing one must not take down the other.
+        val shared = links.values.any { it.device == link.device }
         if (link.role == LinkRole.PERIPHERAL) {
             incoming.remove(link.device, link)
-            runCatching { server?.cancelConnection(link.device) }
+            if (!shared) runCatching { server?.cancelConnection(link.device) }
         } else {
             val client = link.client
             link.client = null
-            runCatching { client?.disconnect() }
-            runCatching { client?.close() }
+            if (client != null) {
+                if (shared && active) parked.add(link.device to client) else closeClient(client)
+            }
         }
+        if (!shared) releaseParked(link.device)
         if (link.phase == Phase.READY) event(TransportEvent.PeerLost(link.handle))
         if (reason != null) event(TransportEvent.Error(reason))
         if (active) {
@@ -237,6 +251,19 @@ internal class BleTransport(
         }
     }
 
+    private fun closeClient(client: BluetoothGatt) {
+        runCatching { client.disconnect() }
+        runCatching { client.close() }
+    }
+
+    private fun releaseParked(device: BluetoothDevice) {
+        parked.filter { it.first == device }.forEach { closeClient(it.second) }
+        parked.removeAll { it.first == device }
+    }
+
+    private fun readySessions() =
+        links.values.filter { it.phase == Phase.READY }.mapNotNullTo(mutableSetOf()) { it.wire?.peer }
+
     private fun prepareWire(link: Link) {
         link.wire = LabLink(
             session, link.mtu, ledger, ::now,
@@ -246,8 +273,8 @@ internal class BleTransport(
     }
 
     private fun updateMtu(link: Link, mtu: Int) {
-        if (mtu !in DEFAULT_MTU..517 || (link.wire != null && link.mtu != mtu)) {
-            drop(link, "ATT MTU changed during protocol setup or transfer")
+        if (mtu !in ValueSize.DEFAULT_MTU..517 || link.wire?.updateMtu(mtu) == false) {
+            drop(link, "ATT MTU fell during protocol setup or transfer")
         } else {
             link.mtu = mtu
         }
@@ -258,6 +285,8 @@ internal class BleTransport(
             drop(link, "Incompatible or malformed lab frame")
             return
         }
+        // Learn it now: the other end may close a duplicate before this link reaches READY.
+        link.wire?.peer?.let { addresses.remember(link.device.address, it) }
         checkReady(link)
         pump(link)
     }
@@ -277,7 +306,7 @@ internal class BleTransport(
         }
         advance(link, Phase.READY)
         backoffs.remove(link.device)
-        event(TransportEvent.PeerReady(link.handle, peer, link.role, link.mtu))
+        event(TransportEvent.PeerReady(link.handle, peer, link.role, link.mtu, checkNotNull(link.wire).sendLimit))
     }
 
     private fun pump(link: Link) {
@@ -321,7 +350,8 @@ internal class BleTransport(
             if (!advertising || !result.isConnectable || time < nextConnect ||
                 links.size >= MAX_LINKS || links.values.any {
                     it.device == result.device || (it.role == LinkRole.CENTRAL && it.phase != Phase.READY)
-                } || time < (backoffs[result.device]?.until ?: 0)
+                } || time < (backoffs[result.device]?.until ?: 0) ||
+                addresses.isAlreadyLinked(result.device.address, readySessions())
             ) return@dispatch
             // Fresh scan results drive attempts. Jitter gives an inbound central a chance to connect first.
             nextConnect = time + 1_000 + Random.nextLong(1_000)
@@ -361,27 +391,28 @@ internal class BleTransport(
         }
 
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) = dispatch {
-            val link = incoming[device]
             if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
-                if (link != null) drop(link, "Peripheral link disconnected (status ${status})")
-            } else if (newState == BluetoothProfile.STATE_CONNECTED && link == null) {
-                if (links.size >= MAX_LINKS) server?.cancelConnection(device)
-                else incoming[device] = newLink(device, LinkRole.PERIPHERAL, Phase.WAIT_CCCD)
+                admission.disconnected(device)
+                incoming[device]?.let { drop(it, "Peripheral link disconnected (status ${status})") }
+            } else if (newState == BluetoothProfile.STATE_CONNECTED) {
+                // Also reported for our own outgoing connections. No link exists until it subscribes.
+                admission.connected(device)
             }
         }
 
         override fun onMtuChanged(device: BluetoothDevice, mtu: Int) = dispatch {
+            if (mtu in ValueSize.DEFAULT_MTU..517) admission.mtuChanged(device, mtu)
             incoming[device]?.let { updateMtu(it, mtu) }
         }
 
         override fun onDescriptorReadRequest(device: BluetoothDevice, requestId: Int, offset: Int, descriptor: BluetoothGattDescriptor) =
             dispatch {
                 val link = incoming[device]
-                if (link == null || descriptor.uuid != CCCD || descriptor.characteristic.uuid != TX || offset != 0) {
+                if (descriptor.uuid != CCCD || descriptor.characteristic.uuid != TX || offset != 0) {
                     server?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, offset, null)
                     return@dispatch
                 }
-                val value = if (link.wire != null) BluetoothGattDescriptor.ENABLE_INDICATION_VALUE else BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE
+                val value = if (link?.wire != null) BluetoothGattDescriptor.ENABLE_INDICATION_VALUE else BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE
                 server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, value)
             }
 
@@ -393,18 +424,22 @@ internal class BleTransport(
             val disable = value.contentEquals(BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE)
             dispatch {
                 val link = incoming[device]
-                val valid = link != null && descriptor.uuid == CCCD && descriptor.characteristic.uuid == TX &&
+                var valid = descriptor.uuid == CCCD && descriptor.characteristic.uuid == TX &&
                     !preparedWrite && responseNeeded && offset == 0 && (enable || disable)
+                val decision = if (valid && enable) admission.subscribe(device, link != null, links.size) else null
+                if (decision == ServerAdmission.Decision.Full) valid = false
                 val responded = responseNeeded && server?.sendResponse(
                     device, requestId, if (valid) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE, 0, null,
                 ) == true
                 if (!valid || !responded) return@dispatch
                 if (disable) {
-                    drop(link, "Peer disabled indications")
-                } else if (link.phase == Phase.WAIT_CCCD) {
-                    prepareWire(link)
-                    advance(link, Phase.HELLO)
-                    pump(link)
+                    if (link != null) drop(link, "Peer disabled indications")
+                } else if (decision is ServerAdmission.Decision.Admit) {
+                    val admitted = newLink(device, LinkRole.PERIPHERAL, Phase.HELLO)
+                    incoming[device] = admitted
+                    admitted.mtu = decision.mtu
+                    prepareWire(admitted)
+                    pump(admitted)
                 }
             }
         }
@@ -449,6 +484,7 @@ internal class BleTransport(
                 drop(link, "Central link disconnected (status ${status})")
             } else if (newState == BluetoothProfile.STATE_CONNECTED && link.phase == Phase.CONNECTING) {
                 advance(link, Phase.MTU)
+                // Android 14+ asks for 517 whatever is requested here. ValueSize decides what is sent.
                 if (!gatt.requestMtu(185)) discover(link, gatt)
             }
         }
@@ -456,6 +492,14 @@ internal class BleTransport(
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) = current(gatt) {
             if (status == BluetoothGatt.GATT_SUCCESS) updateMtu(link, mtu)
             if (link.phase == Phase.MTU && links[link.handle] === link) discover(link, gatt)
+        }
+
+        override fun onServiceChanged(gatt: BluetoothGatt) = dispatch {
+            // Seen when the peer's lab stops or restarts: no disconnect follows, and the handles and
+            // subscription are stale. Every link to that device is dead, so a parked client counts too.
+            if (link.client !== gatt && parked.none { it.second === gatt }) return@dispatch
+            links.values.filter { it.device == link.device }.forEach { drop(it, "Peer GATT service changed") }
+            releaseParked(link.device)
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) = current(gatt) {

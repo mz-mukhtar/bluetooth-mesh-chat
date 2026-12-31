@@ -41,9 +41,15 @@ class LabLink(
 ) {
     private class Outgoing(val packets: List<ByteArray>, val startedAt: Long, val fixture: Boolean, val hello: Boolean) {
         var index = 0
+        val largest = packets.maxOf { it.size }
     }
 
-    private val valueLimit = minOf(mtu - 3, Chunks.MAX_VALUE)
+    private var ownLimit = ValueSize.forMtu(mtu)
+    private var advertised = 0
+    private var peerLimit = ValueSize.BASELINE
+
+    /** Largest value for the next transfer after HELLO: what both ends can carry. */
+    val sendLimit: Int get() = minOf(ownLimit, peerLimit)
     private val assembler = Assembly()
     private val acknowledgments = ArrayDeque<Int>()
     private var transferId = 0
@@ -71,16 +77,29 @@ class LabLink(
         return true
     }
 
+    /**
+     * Applies a later MTU report. A transfer already split keeps its packet sizes, and a larger limit
+     * applies from the next one. False means the limit fell below what HELLO advertised or below the
+     * transfer in progress, so the connection must close.
+     */
+    fun updateMtu(mtu: Int): Boolean {
+        val limit = ValueSize.forMtu(mtu)
+        if (limit < advertised || limit < (outgoing?.largest ?: 0)) return false
+        ownLimit = limit
+        return true
+    }
+
     fun nextPacket(): ByteArray? {
         if (writing) return null
         val active = outgoing ?: run {
             val frame = when {
-                !helloSent -> LabFrame.Hello(local)
+                !helloSent -> LabFrame.Hello(local, ownLimit).also { advertised = ownLimit }
                 acknowledgments.isNotEmpty() -> LabFrame.Accepted(acknowledgments.removeFirst())
                 else -> LabFrame.Payload(queuedFixture?.also { queuedFixture = null } ?: return null)
             }
+            val limit = if (frame is LabFrame.Hello) ValueSize.BASELINE else sendLimit
             Outgoing(
-                Chunks.split(LabWire.encode(frame), ++transferId, valueLimit),
+                Chunks.split(LabWire.encode(frame), ++transferId, limit),
                 clock(), frame is LabFrame.Payload, frame is LabFrame.Hello,
             )
                 .also { outgoing = it }
@@ -119,6 +138,7 @@ class LabLink(
                 is LabFrame.Hello -> {
                     if (peer != null || frame.session == local) return false
                     peer = frame.session
+                    peerLimit = frame.maxValue
                     true
                 }
                 is LabFrame.Payload -> {

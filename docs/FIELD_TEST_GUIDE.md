@@ -165,3 +165,26 @@ reviews the recorded counts and accepts or rejects each case.
 button and label the results as such. A slot missed in natural sleep but sent
 successfully when assisted points to scheduling. A failure in both points to
 Bluetooth or the app.
+
+## Transport correction regression (build 0.2-lab)
+
+Run this before any T07 case. Install the same APK on A and B with
+`adb install --user current`, because version 1 does not talk to `0.1-lab`.
+Screen on, both unlocked, nobody else touching them. Record each step as pass or
+fail with the event lines.
+
+| Step | Action | Pass |
+|---|---|---|
+| 1 | Start A, then B. Wait 60 s | One Ready peer each; the card shows `chunk 180`; no `wait_cccd` |
+| 2 | Send 20 fixtures each way, at least 8 of them 1 KiB from the central | All received once and acknowledged; no `status 4`, no disconnect |
+| 3 | Keep linked 3 min with a fixture every 30 s | No disconnect; at most one `Closed duplicate link` per device |
+| 4 | Stop the peripheral-role lab | The central drops the peer within 10 s, with `Peer GATT service changed` |
+| 5 | Start it again | One Ready peer each within 30 s; no stale second card; send 1 KiB each way |
+| 6 | Stop the central-role lab, then start it | The peripheral drops the peer within 10 s; reconnects as in step 5 |
+| 7 | Restart until the other device is central, then repeat step 2's 1 KiB sends | Same result with roles reversed |
+| 8 | With permission, airplane mode with Bluetooth on; repeat steps 1 and 2 | Same result with Wi-Fi and mobile data off (T01) |
+| 9 | With permission, Bluetooth off then on on one device | Lab stops and releases; restart reconnects |
+| 10 | Tap Stop in the notification on each device | Service and notification gone; the other drops the peer |
+
+If step 2 fails at `chunk 180`, record the reported MTUs on both ends and stop.
+Raising the cap later needs the same steps at the new value.

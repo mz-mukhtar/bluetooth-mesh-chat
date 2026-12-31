@@ -51,7 +51,7 @@ internal object LabConsole {
             is TransportEvent.PeerSeen -> "Service seen · ${event.rssi} dBm$lockLabel"
             is TransportEvent.PeerReady -> {
                 current.update { it.copy(peers = it.peers + (event.peer to event)) }
-                "Ready · ${event.alias} · ${event.role.name.lowercase()} · MTU ${event.mtu}$lockLabel"
+                "Ready · ${event.alias} · ${event.role.name.lowercase()} · MTU ${event.mtu} · chunk ${event.chunk}$lockLabel"
             }
             is TransportEvent.PeerLost -> {
                 val label = peerLabel(event.peer)

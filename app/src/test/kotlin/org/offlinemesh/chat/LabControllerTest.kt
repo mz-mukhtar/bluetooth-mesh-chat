@@ -56,7 +56,7 @@ class LabControllerTest {
         val transport get() = transports.last()
 
         fun ready(handle: Int, session: UUID) {
-            peers[PeerHandle(handle)] = TransportEvent.PeerReady(PeerHandle(handle), session, LinkRole.CENTRAL, 185)
+            peers[PeerHandle(handle)] = TransportEvent.PeerReady(PeerHandle(handle), session, LinkRole.CENTRAL, 185, 180)
         }
 
         fun lose(handle: Int) {

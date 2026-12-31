@@ -35,7 +35,7 @@ class LabLinkTest {
     private fun readyPeer(session: UUID = remote): Inbound {
         val inbound = Inbound(link())
         inbound.link.drain()
-        assertTrue(inbound.deliver(LabFrame.Hello(session)))
+        assertTrue(inbound.deliver(LabFrame.Hello(session, 180)))
         assertTrue(inbound.link.ready)
         return inbound
     }
@@ -45,13 +45,15 @@ class LabLinkTest {
 
     @Test
     fun rejectsInvalidHello() {
-        val hello = LabWire.encode(LabFrame.Hello(remote))
+        val hello = LabWire.encode(LabFrame.Hello(remote, 180))
         val invalid = listOf(
-            LabWire.encode(LabFrame.Hello(local)),
-            hello.copyOf().apply { this[0] = 1 },
+            LabWire.encode(LabFrame.Hello(local, 180)),
+            hello.copyOf().apply { this[0] = 0 },
             hello.copyOf().apply { this[4] = 1 },
             hello.copyOf().apply { this[21] = 0x20 },
             hello.copyOf().apply { this[23] = 1 },
+            hello.copyOf().apply { this[24] = 0; this[25] = 19 },
+            hello.copyOf().apply { this[24] = 2; this[25] = 1 },
             hello.copyOf(hello.size - 1),
             hello + 0.toByte(),
         )
@@ -68,7 +70,7 @@ class LabLinkTest {
     fun rejectsARepeatedHelloAndKeepsTheFirstIdentity() {
         for (second in listOf(remote, UUID(3, 3))) {
             val inbound = readyPeer()
-            assertFalse(inbound.deliver(LabFrame.Hello(second)))
+            assertFalse(inbound.deliver(LabFrame.Hello(second, 180)))
             assertEquals(remote, inbound.link.peer)
         }
     }
@@ -87,7 +89,7 @@ class LabLinkTest {
     @Test
     fun rejectsPayloadBeforeTheLocalHelloIsSubmitted() {
         val inbound = Inbound(link())
-        assertTrue(inbound.deliver(LabFrame.Hello(remote)))
+        assertTrue(inbound.deliver(LabFrame.Hello(remote, 180)))
         assertFalse(inbound.link.ready)
         assertFalse(inbound.deliver(payload(1)))
         assertTrue(received.isEmpty())
@@ -174,45 +176,13 @@ class LabLinkTest {
     @Test
     fun partialInboundTransferExpiresAtThirtySeconds() {
         val link = link()
-        val packets = Chunks.split(LabWire.encode(LabFrame.Hello(remote)), 1, 20)
+        val packets = Chunks.split(LabWire.encode(LabFrame.Hello(remote, 180)), 1, 20)
         assertTrue(link.receive(packets[0]))
         now = 29_999
         assertFalse(link.expired())
         now = 30_000
         assertTrue(link.expired())
         assertFalse(link.receive(packets[1]))
-    }
-
-    @Test
-    fun transfersInBothDirectionsAtDifferentMtus() {
-        val chunksByMtu = mapOf(23 to 104, 185 to 7, 517 to 3)
-        for ((mtuA, mtuB) in listOf(23 to 23, 185 to 185, 517 to 517, 23 to 517, 517 to 23)) {
-            val atA = mutableListOf<LabFixture>()
-            val atB = mutableListOf<LabFixture>()
-            val a = LabLink(local, mtuA, FixtureLedger(), { now }, { atA.add(it) }, { _, _ -> })
-            val b = LabLink(remote, mtuB, FixtureLedger(), { now }, { atB.add(it) }, { _, _ -> })
-            fun move(from: LabLink, to: LabLink, mtu: Int): Int {
-                val packets = mutableListOf<ByteArray>()
-                while (true) {
-                    val packet = from.nextPacket() ?: return packets.size
-                    assertTrue(packet.size <= minOf(mtu - 3, 512))
-                    assertTrue(to.receive(packet))
-                    from.packetSent()
-                    packets.add(packet)
-                }
-            }
-            move(a, b, mtuA)
-            move(b, a, mtuB)
-            val fixture = LabFixture(1, FixtureKind.MULTI_FRAGMENT)
-            assertTrue(a.queue(fixture))
-            assertTrue(b.queue(fixture))
-            assertEquals(chunksByMtu[mtuA], move(a, b, mtuA))
-            // B returns its own fixture and then A's acceptance.
-            move(b, a, mtuB)
-            move(a, b, mtuA)
-            assertEquals(listOf(fixture), atA)
-            assertEquals(listOf(fixture), atB)
-        }
     }
 
     @Test

@@ -19,13 +19,15 @@ Phase 1 status: open unless noted. Impact estimates are engineering judgment, no
 | K13 | App killed/force-stopped/before unlock after reboot | High | Persist queue; user-controlled recovery; do not claim uninterrupted delivery; T30. | P4 |
 | K14 | Relay ledger suppresses alternate path or consumes all capacity | Medium | Exact duplicate+digest, bounded per-peer ledger, alternate peer eligibility; test better-hop duplicates and churn; tune on evidence. | P2 |
 | K15 | Future dedicated ESP32 relay interoperability | Medium | Stable versioned protocol and portable canonical bytes; no early hardware commitment. | P8 |
-| K16 | Android may report a phone's own outgoing connections to its GATT server, creating phantom incoming links that time out and may disturb the working link (review H1, unconfirmed) | High | Smoke test: connect A and B, wait 30 s, look for `wait_cccd` timeouts. If seen, admit peripheral links only at the first CCCD write. | P1 |
-| K17 | Stop or link drop may not disconnect the other phone; idle ready links have no liveness check or service-change handling (H2) | High | T06/T08: stop and restart A while watching B. If stale, add a bounded disconnect signal or liveness check. | P1 |
-| K18 | Differing advertising and connection addresses may cause repeated duplicate connections (M2) | Medium | Keep two phones linked for 2–3 min and count duplicate-link closes. | P1 |
+| K16 | H1 confirmed on two devices: a device's own outgoing connections appeared at its GATT server and became phantom links | High | Corrected (D24). No `wait_cccd` in the 2027-01-01 retest. Recheck under lock. | P1 |
+| K17 | H2 confirmed: after a peripheral-side Stop the central stayed Ready, having received only a service change | High | Corrected (D26). Passed Stop from both sides with each device as central. Still open: a phone that delivers no service change, and a peripheral-side error drop whose disconnect does not reach the central until its next write. | P1 |
+| K18 | M2 confirmed: the peripheral side redialled a linked central under its advertising address every 30–40 s | Medium | Corrected (D25). Retest showed single duplicate closes about 9 min apart, no churn. | P1 |
 | K19 | CPU suspension may delay GATT responses posted to the main thread or cause false timeouts on wake (M4) | Medium | Compare natural-sleep receive timings and errors in T07. | P1/P4 |
 | K20 | A scan started once may be downgraded after running a long time (M5) | Medium | Record new-discovery delay against time since lab start. | P1/P4 |
 | K21 | Natural-sleep slots rely on an ordinary timer and may never run on a suspended sender, leaving locked sending in T07-E/N inconclusive | High | Record misses as scheduling, not Bluetooth. If cases stay inconclusive, the owner decides whether to authorize a wake-up trigger such as an alarm. | P1 |
 | K22 | CPU sleep time is recorded only for an armed run, so T07-R cannot show that the receiver suspended | Medium | State this in T07-R results. A receive-side sleep measurement would need an authorized code change. | P1 |
+| K23 | 1 KiB from the central failed 4 of 4: MTU 517 reported by the client, 512 by the server. That the real ATT MTU is 512 is the leading explanation, not proven; a server-side limit on 512-byte values would look the same | High | Corrected (D23). At 180 bytes all 1 KiB sends passed with each device as central. The true limit is still unknown. | P1 |
+| K24 | A GATT service change caused by another app on the peer would also drop the link | Low | Seen only at lab stop and start so far. Count unexplained `Peer GATT service changed` lines. | P1/P4 |
 
 ## Remaining review findings (low priority)
 
@@ -34,7 +36,7 @@ Proposed phases; the owner decides. None is fixed yet.
 | Review ID | Finding | Proposed resolution |
 |---|---|---|
 | L1 | Indications always serve the first incoming link first | P2, with the multi-peer scheduler |
-| L2 | No fallback if `requestMtu` gets no callback | Watch in the P1 phone session; fix then if seen, otherwise P4 |
+| L2 | No fallback if `requestMtu` gets no callback (the link layer handles a missing report; the adapter's setup step still waits) | Watch in the P1 phone session; fix then if seen, otherwise P4 |
 | L3 | Events are memory-only, capped and not exportable | P6 (T42); until then capture the screen after each run |
 | L4 | No GATT server/client status line | For T03 record the role shown on each ready link; UI line in P5/P6 |
 | L5 | Stop reason appears only in the event list | P5 status UX |
@@ -46,7 +48,7 @@ Technical debt: `BleTransport` and the Android parts of `LabService` have no aut
 ## Owner confirmations
 
 1. Owner accepted Phase 0 and authorized Phase 1 on 2026-12-31. The product name and owned package namespace remain open.
-2. Owner confirmed A/B/C run Android 12 or later. Minimum API 31 is pinned. Device A is a Samsung SM-T733 tablet on API 34. B/C models and concurrent radio capabilities with a peer remain to be recorded.
+2. Owner confirmed A/B/C run Android 12 or later. Minimum API 31 is pinned. Device A is a Samsung SM-T733 tablet on API 34 and B a Samsung SM-S938B phone on API 37; both scanned, advertised, served and connected. C is pending.
 3. Confirm whether initial target is internal research/debug APK only; baseline assumes yes, no store or public distribution.
 4. Confirm/review proposed HPKE + signature MVP security approach and no forward secrecy before P3 implementation; no real messages before that gate.
 5. Confirm trial participation, local rules/authorization and test locations before campus trial, and realistic delivery latency/power targets after initial measurements. No user location is required for development.

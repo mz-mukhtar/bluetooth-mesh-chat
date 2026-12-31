@@ -17,6 +17,8 @@ sealed interface TransportEvent {
         val session: UUID,
         val role: LinkRole,
         val mtu: Int,
+        /** Largest characteristic value this end will send to the peer. */
+        val chunk: Int,
     ) : TransportEvent {
         val alias: String get() = session.toString().take(8)
     }

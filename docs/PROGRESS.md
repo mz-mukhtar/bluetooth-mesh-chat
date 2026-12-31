@@ -2,12 +2,12 @@
 
 Baseline date: 2026-12-31
 Active phase: 1 — BLE foundation.
-Status: Phase 0 accepted. Phase 1 implementation, independent review, corrective changes and host verification are complete. Single-device checks on Device A are recorded. Two-device tests, locked-screen tests and the owner gate are pending.
+Status: Phase 0 accepted. Phase 1 implementation, independent review, corrective changes and host verification are complete. Transport defects found in the two-device smoke test are corrected and passed the screen-on retest. Offline and locked-screen tests and the owner gate are pending.
 
 | Phase | Implementation | Automated evidence | Physical evidence | Owner gate |
 |---|---|---|---|---|
 | 0 | Docs and research prepared | Repository consistency checker passed | Not applicable | Accepted 2026-12-31 |
-| 1 | Implemented and corrected after review | APK, 49 JVM tests, lint and manifest checks passed | [Device A only](../tests/evidence/phase-01-device-a.md); two-device and locked tests not run | Pending |
+| 1 | Implemented and corrected after review | APK `0.2-lab`, 64 JVM tests, lint and manifest checks passed | `0.2-lab` [screen-on retest passed](../tests/evidence/phase-01-retest-0.2.md) on A/B; offline, locked and other tests not run | Pending |
 | 2 | Not started | Not run | Not run | Pending |
 | 3 | Not started | Not run | Not run | Pending |
 | 4 | Not started | Not run | Not run | Pending |
@@ -41,6 +41,26 @@ Natural-sleep runs decide each case (D22). See the [procedure](FIELD_TEST_GUIDE.
 | T07-R locked reception | NOT RUN | Not applicable |
 | T07-E existing link | NOT RUN | NOT RUN |
 | T07-N new peer discovery | NOT RUN | NOT RUN |
+
+## Handoff — retest of 0.2-lab
+
+- Date / agent / phase: 2027-01-01, Claude Code, Phase 1.
+- Results: screen-on regression passed on A and B, including 1 KiB with each device as central and Stop/restart from both sides. See [the retest run](../tests/evidence/phase-01-retest-0.2.md).
+- Not run: offline radios (T01), permissions and Bluetooth off (T05), out of range (T06), notification Stop (T08), all T07 cases, device C.
+- Git state: corrections and evidence uncommitted on `681e23d`.
+- Next recommended action: commit, then T01 and the T07 cases with the owner.
+- Gate state: implementation, automated pass and screen-on physical pass; remaining physical tests and owner acceptance pending.
+
+## Handoff — transport corrections after the smoke test
+
+- Date / agent / phase: 2027-01-01, Claude Code, Phase 1.
+- Git commit or worktree state: pre-fix checkpoint `681e23d`; corrections uncommitted on top.
+- Owner-approved scope: fix the MTU failure, H1, M2 and the reproduced H2; no device operation.
+- Changes and decisions: wire version 1 and value sizing (D23), admission on subscription (D24), address memory (D25), service change handling (D26). Build `0.2-lab`.
+- Automated results: 64 JVM tests passed, lint 0 errors and 2 warnings. See [the correction record](../tests/evidence/phase-01-transport-fix.md).
+- Physical tests of this build: not run.
+- Next recommended action: authorize the [regression procedure](FIELD_TEST_GUIDE.md#transport-correction-regression-build-02-lab).
+- Gate state: implementation and automated pass; physical failures of `0.1-lab` not yet retested; owner acceptance pending.
 
 ## Handoff — two-device smoke test
 
