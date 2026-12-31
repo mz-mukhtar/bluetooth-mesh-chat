@@ -47,8 +47,8 @@ Natural-sleep runs decide each case (D22). See the [procedure](FIELD_TEST_GUIDE.
 - Date / agent / phase: 2027-01-01, Claude Code, Phase 1.
 - Results: screen-on regression passed on A and B, including 1 KiB with each device as central and Stop/restart from both sides. See [the retest run](../tests/evidence/phase-01-retest-0.2.md).
 - Not run: offline radios (T01), permissions and Bluetooth off (T05), out of range (T06), notification Stop (T08), all T07 cases, device C.
-- Git state: corrections and evidence uncommitted on `681e23d`.
-- Next recommended action: commit, then T01 and the T07 cases with the owner.
+- Git state: corrections and evidence committed as `f26396d` on `phase-1-ble-foundation`; not pushed.
+- Next recommended action: T01 and the T07 cases with the owner.
 - Gate state: implementation, automated pass and screen-on physical pass; remaining physical tests and owner acceptance pending.
 
 ## Handoff — transport corrections after the smoke test
