@@ -1,6 +1,6 @@
 # Architecture baseline
 
-Status: proposed design; not runtime implementation. Goals R01–R20; decisions D01–D16.
+Status: overall design baseline, with the Phase 1 implementation boundary described below. Goals R01–R20 and decisions D01–D19.
 
 ## Component model
 
@@ -78,3 +78,12 @@ Do not bind routing identity to Bluetooth MAC or friendly nickname; advertisemen
 Each log event has local monotonic timestamp for durations, optional wall time for cross-device analysis, randomized test-session node alias, event kind, message-ID hash/fixture correlation, link role, RSSI if measured, hop count, queue depth, reason. No body, private key, full contact key, MAC, raw payload or GPS. Exact traces only opt-in debug lab, not permanently in envelope or global analytics. Correlate multiple devices' logs to infer observed paths; never hallucinate topology or routes beyond evidence.
 
 Start with max 4 simultaneous peers, 256 cached relay envelopes or 1 MiB, bounded batches; tune after load and radio evidence. CPU/battery tradeoffs measured. A powered stationary phone may run the same opted-in app as a relay; no special hardware for MVP. No exact indoor/outdoor range or campus coverage promise.
+
+## Phase 1 implementation boundary
+
+The Android BLE adapter lives in the `app` module's `ble` package. It
+implements the `mesh-core` transport port. The JVM module owns LAB_V0 framing,
+fixture verification and link state. A user-started connected-device service owns
+the adapter and its in-memory diagnostics. UI and radio callbacks are serialized
+on the main looper. The Compose UI offers fixed fixtures and a bounded, explicit
+locked-screen test run. Notification visibility is a lab prerequisite on API 33+.

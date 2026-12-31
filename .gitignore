@@ -23,3 +23,5 @@ __pycache__/
 **/private-evidence/
 **/raw-captures/
 # Keep Gradle wrapper JAR once generated; do not ignore it.
+
+.kotlin/

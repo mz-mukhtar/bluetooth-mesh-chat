@@ -1,0 +1,205 @@
+package org.offlinemesh.chat
+
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import org.offlinemesh.core.FixtureKind
+import org.offlinemesh.core.PeerHandle
+
+class MainActivity : ComponentActivity() {
+    private var access by mutableStateOf(LabAccess(emptyList(), null))
+    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
+    private val enableBluetooth = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        refresh()
+        setContent {
+            val state by LabConsole.state.collectAsState()
+            MaterialTheme(
+                colorScheme = if (isSystemInDarkTheme()) darkColorScheme(primary = Color(0xFF87D6C5))
+                else lightColorScheme(primary = Color(0xFF12685B)),
+            ) {
+                LabScreen(
+                    state, access, ::enableLab, { command(LabService.STOP) },
+                    ::requestAccess, ::openSettings,
+                    { peer, kind -> command(LabService.SEND, peer, kind) },
+                    { command(LabService.ARM, it) },
+                    { command(LabService.CANCEL) },
+                )
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refresh()
+    }
+
+    private fun refresh() {
+        access = inspectLabAccess(this)
+    }
+
+    private fun enableLab() {
+        refresh()
+        if (access.blocker == null) command(LabService.START)
+    }
+
+    private fun requestAccess() {
+        val missing = missingNearby()
+        when {
+            missing.isNotEmpty() -> permissions.launch(missing)
+            missingNotificationPermission() -> permissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+            access.blocker == "Bluetooth is off" -> {
+                try {
+                    enableBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+                } catch (_: SecurityException) {
+                    refresh()
+                }
+            }
+            else -> openSettings()
+        }
+    }
+
+    private fun openSettings() {
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+    }
+
+    private fun command(action: String, peer: PeerHandle? = null, kind: FixtureKind? = null) {
+        val intent = Intent(this, LabService::class.java).setAction(action)
+        peer?.let { intent.putExtra(LabService.PEER, it.value) }
+        kind?.let { intent.putExtra(LabService.KIND, it.ordinal) }
+        try {
+            if (action == LabService.START) startForegroundService(intent) else startService(intent)
+        } catch (_: SecurityException) {
+            LabConsole.note("Android blocked the lab command · check permissions")
+            refresh()
+        } catch (_: IllegalStateException) {
+            LabConsole.note("Android blocked the lab command · open the foreground lab screen")
+            refresh()
+        }
+    }
+}
+
+@Composable
+private fun LabScreen(
+    state: LabState,
+    access: LabAccess,
+    start: () -> Unit,
+    stop: () -> Unit,
+    requestAccess: () -> Unit,
+    openSettings: () -> Unit,
+    send: (PeerHandle, FixtureKind) -> Unit,
+    arm: (PeerHandle?) -> Unit,
+    cancel: () -> Unit,
+) {
+    Scaffold { insets ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(insets),
+            contentPadding = PaddingValues(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Bluetooth Mesh Lab", style = MaterialTheme.typography.headlineMedium)
+                    Text("Insecure lab mode · Synthetic fixtures only", color = MaterialTheme.colorScheme.error)
+                    state.alias?.let { Text("Session $it", fontFamily = FontFamily.Monospace) }
+                }
+            }
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(state.status, style = MaterialTheme.typography.titleMedium)
+                        access.capabilities.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                        if (state.active) {
+                            Button(onClick = stop) { Text("Stop Bluetooth lab") }
+                        } else if (access.blocker == null) {
+                            Button(onClick = start) { Text("Enable Bluetooth lab") }
+                        } else {
+                            Text(access.blocker)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(onClick = requestAccess) { Text("Resolve access") }
+                                TextButton(onClick = openSettings) { Text("App settings") }
+                            }
+                        }
+                    }
+                }
+            }
+            if (state.active) {
+                item {
+                    Text("Direct peers", style = MaterialTheme.typography.titleLarge)
+                    if (state.peers.isEmpty()) Text("Waiting for a ready BLE connection")
+                }
+                items(state.peers.values.toList(), key = { it.peer.value }) { peer ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Peer ${peer.alias}", style = MaterialTheme.typography.titleMedium)
+                            Text("${peer.role.name.lowercase()} · MTU ${peer.mtu} · Ready")
+                            for (kind in FixtureKind.entries) {
+                                OutlinedButton(onClick = { send(peer.peer, kind) }) {
+                                    Text("Send ${kind.label} · ${kind.size} B")
+                                }
+                            }
+                            if (state.lockRun == null) {
+                                TextButton(onClick = { arm(peer.peer) }) { Text("Arm locked test for this peer") }
+                            }
+                        }
+                    }
+                }
+                item {
+                    if (state.lockRun != null) {
+                        Text(state.lockRun)
+                        TextButton(onClick = cancel) { Text("Cancel locked test") }
+                    } else if (state.peers.isEmpty()) {
+                        OutlinedButton(onClick = { arm(null) }) { Text("Arm locked test for next peer") }
+                    }
+                }
+            }
+            item {
+                HorizontalDivider()
+                Text("Session events", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp))
+                if (state.events.isEmpty()) Text("Link and fixture activity will appear here")
+            }
+            items(state.events) { event ->
+                Text(event, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+            }
+        }
+    }
+}

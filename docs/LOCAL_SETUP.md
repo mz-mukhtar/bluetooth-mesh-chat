@@ -1,32 +1,33 @@
 # Local workstation setup (Phase 1)
 
-The starter is designed for a Linux workstation (also usable on macOS/Windows). Do not assume a particular Android Studio version, JDK, phone model, or installed SDK before inspecting them. No secrets or local paths are provided.
+## Phase 1 build prerequisites
 
-## Extract and open
+- Android SDK Platform 35 and Build Tools 35.0.0.
+- A JDK compatible with Gradle 8.11.1 and AGP 8.7.2. Bytecode targets Java 17. The audited workstation runs OpenJDK 21.0.13.1.
+- Gradle wrapper 8.11.1 with the published distribution checksum, AGP 8.7.2, and Kotlin/Compose compiler 2.1.21. The app pins Activity Compose 1.10.1, Material 3 1.3.2, and Coroutines Android 1.8.1. JVM tests pin JUnit 4.13.2.
+- App ID `org.offlinemesh.chat`; minimum API 31, compile/target API 35. Use the debug APK for research on consenting phones.
+- First build needs access to Google Maven, Maven Central, and Gradle distribution/plugin repositories. The APK uses BLE without runtime network access. Android Studio is optional for the wrapper commands.
+
+See the [AGP 8.7 release notes](https://developer.android.com/build/releases/agp-8-7-0-release-notes),
+[Kotlin compatibility table](https://kotlinlang.org/docs/gradle-configure-project.html),
+[Compose compiler setup](https://developer.android.com/develop/ui/compose/setup-compose-dependencies-and-compiler),
+and [Gradle checksums](https://gradle.org/release-checksums/).
+
+Use the SDK path containing `platforms/android-35` and `build-tools/35.0.0`.
+On the audited workstation that is `~/Android/Sdk`. The default
+`/opt/android-sdk` contains command-line tools only.
 
 ```bash
-unzip bluetooth-mesh-chat-starter.zip
-cd bluetooth-mesh-chat
-git init
-git add .
-git commit -m "Phase 0 baseline"
+export ANDROID_HOME="$HOME/Android/Sdk"
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+./gradlew --no-daemon :app:assembleDebug :mesh-core:test :app:testDebugUnitTest :app:lintDebug
 python3 scripts/check_repository.py
+"$ANDROID_HOME/build-tools/35.0.0/aapt2" dump permissions app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Download Android Studio through the official distribution if unavailable, install a compatible Android SDK platform/build tools/platform-tools. JDK 17 is a known example for recent Android Gradle Plugin compatibility; check the selected AGP/Gradle/JDK matrix rather than guessing. See S25 in RESEARCH.md. Phase 1 must pin and record the actual verified AGP, Gradle wrapper, Kotlin (including AGP's Kotlin integration if applicable), Compose/Room dependency versions, compileSdk, targetSdk, minSdk. Use Gradle version catalog or an equivalent single source; no dynamic + versions. Commit wrapper including its JAR, not local.properties or caches. Generate wrapper legitimately via trusted tooling; no download from arbitrary third-party mirror.
-
-Check environment without changes:
-
-```bash
-java -version
-echo "$ANDROID_HOME"
-echo "$ANDROID_SDK_ROOT"
-command -v adb || true
-adb version
-adb devices -l
-```
-
-If SDK/adb not on PATH, use Android Studio SDK Manager and add platform-tools to PATH. Phase 1 agent must present exact missing prerequisites; do not pretend an Android build passed without SDK.
+The APK is at `app/build/outputs/apk/debug/app-debug.apk`. Expect Nearby
+Bluetooth, notifications and connected-device foreground service permissions.
+Check that Android's merged manifest contains no `INTERNET` permission.
 
 ## Physical phones
 
@@ -41,9 +42,8 @@ Owner supplies at least three Android smartphones (A/B/C), preferably different 
    adb -s "$DEVICE_A" install -r app/build/outputs/apk/debug/app-debug.apk
    # Repeat for B/C after authorization, not on unselected devices.
    ```
-   These are target commands for the eventual scaffold; none can succeed yet because the Android project is not included at Phase 0.
 4. For offline test, turn on airplane mode, then manually enable Bluetooth, ensure Wi-Fi/cellular data remain off, optionally use USB debugging. No live internet relay or account.
-5. Launch app, grant relevant Bluetooth permissions, enable relay visibly. Record status, run tests, then restore device settings and disable test relay. Keep phones sufficiently charged, monitor overheating.
+5. Launch app, grant relevant Bluetooth permissions, enable the Bluetooth lab visibly. Record status, run tests, then restore device settings and stop the lab. Keep phones sufficiently charged, monitor overheating.
 
 ## Use agents
 

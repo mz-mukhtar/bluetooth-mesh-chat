@@ -1,6 +1,6 @@
 # Risks and open questions
 
-Status as of Phase 0: open unless noted. Impact estimates are engineering judgment, not measured performance.
+Phase 1 status: open unless noted. Impact estimates are engineering judgment, not measured performance.
 
 | ID | Risk / uncertainty | Impact | Response or decision | Gate |
 |---|---|---|---|---|
@@ -22,11 +22,17 @@ Status as of Phase 0: open unless noted. Impact estimates are engineering judgme
 
 ## Owner confirmations
 
-1. Confirm Phase 0 baseline and direct-first behavior (direct-first clarified by owner). Name is working title. Product name and owned package namespace remain open.
-2. Provide the Android version/API and models of A, B and C (aliases in evidence). Proposed minSdk31 contingent on them. No assumption about availability or physical test results.
+1. Owner accepted Phase 0 and authorized Phase 1 on 2026-12-31. The product name and owned package namespace remain open.
+2. Owner confirmed A/B/C run Android 12 or later. Minimum API 31 is pinned. Exact models, versions and concurrent radio capabilities remain to be recorded during phone tests.
 3. Confirm whether initial target is internal research/debug APK only; baseline assumes yes, no store or public distribution.
 4. Confirm/review proposed HPKE + signature MVP security approach and no forward secrecy before P3 implementation; no real messages before that gate.
 5. Confirm trial participation, local rules/authorization and test locations before campus trial, and realistic delivery latency/power targets after initial measurements. No user location is required for development.
 6. Confirm later if dedicated relays, group/public channels, or further platform support are desired.
 
-These need not all be resolved before Phase 1. If missing phone inventory, Phase 1 may inspect local tooling and plan, but cannot claim hardware gate. No schedule estimates fixed until scope/first measurements.
+Phase 1 phone evidence is pending. K01 and K02 need on-device data on
+filtered scan, indications, reconnection and both GATT roles under lock. The
+five-slot lock test uses an ordinary foreground service timer. Device sleep or
+OEM restrictions may delay callbacks and produce missed slots. Temporary BLE
+address or claimed session rotation can consume admission capacity. Local caps
+bound state and attempt frequency even when identity changes. Record failures
+under T03–T08 before owner gate review.

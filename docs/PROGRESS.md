@@ -1,13 +1,13 @@
 # Progress and agent handoff
 
 Baseline date: 2026-12-31
-Active phase: 0 — documentation and research.
-Status: Phase 0 starter delivered; owner acceptance pending. Phase 1 not started.
+Active phase: 1 — BLE foundation.
+Status: Phase 0 accepted. Phase 1 implementation and host verification are complete. The phone session and owner gate are pending.
 
 | Phase | Implementation | Automated evidence | Physical evidence | Owner gate |
 |---|---|---|---|---|
-| 0 | Docs and research prepared | Repository consistency checker, see baseline validation | Not applicable | Pending |
-| 1 | Not started | Not run | Not run | Pending |
+| 0 | Docs and research prepared | Repository consistency checker passed | Not applicable | Accepted 2026-12-31 |
+| 1 | Implemented | APK, 8 JVM tests, lint and manifest checks passed | T01–T08 physical portions not run | Pending |
 | 2 | Not started | Not run | Not run | Pending |
 | 3 | Not started | Not run | Not run | Pending |
 | 4 | Not started | Not run | Not run | Pending |
@@ -24,9 +24,13 @@ Status: Phase 0 starter delivered; owner acceptance pending. Phase 1 not started
 - Test matrix, experiment procedure, phase prompts, shared agent contract, local setup and evidence templates.
 - Android application placeholder intentionally not implemented. No radio, battery, APK, or security test results.
 
-## Next authorized action
+## Phase 1 handoff — 2026-12-31
 
-Owner reviews baseline, initializes Git, then explicitly starts Phase 1 with prompts/PHASE_01.md. Inventory local SDK and test phones. Confirm minSdk decision. This phase stops after direct BLE build, tests, capability and screen-off smoke evidence; no production app or routing expansion.
+- Base commit `1e896ba` with Phase 1 working-tree changes.
+- The owner accepted Phase 0, authorized Phase 1, confirmed A/B/C support Android 12+, and requested host-only verification with ADB and phone testing deferred.
+- Delivered a Kotlin/Compose lab, a JVM transport port and fake tests, an Android BLE GATT adapter, a visible user-started service, and bounded local diagnostics and lock test controls. Decisions D17–D19 cover the toolchain, wire profile, and locked-test behavior.
+- Requirements exercised by this phase are R01, R02, R08, R13, R14 and R17. Host and physical evidence are tracked separately in [the Phase 1 run record](../tests/evidence/phase-01-host.md).
+- Run T01–T08 on the approved phones via the [Phase 1 phone procedure](FIELD_TEST_GUIDE.md#phase-1-phone-procedure). Exact device models/API levels, radio behavior, notification and port cleanup, and locked discovery are pending. Phase 2 requires separate owner approval.
 
 ## Baseline validation
 

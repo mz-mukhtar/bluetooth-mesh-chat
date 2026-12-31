@@ -1,6 +1,6 @@
 # Mesh protocol — v0 design contract
 
-Status: proposed pre-implementation contract. Not a standards-compliant Bluetooth Mesh or BPv7 protocol. Phase 1 freezes GATT and framing details after device checks; Phase 2 freezes routing schema, Phase 3 freezes secure envelope bytes and crypto context after independent review. Maintain a versioned spec and fixtures when changing format.
+Status: implemented Phase 1 LAB_V0 profile with phone verification pending. The routing schema and secure envelope sections remain design drafts for Phases 2 and 3. Maintain a versioned spec and fixtures when changing format.
 
 ## Goals and responsibilities
 
@@ -103,3 +103,44 @@ The numerical defaults are starting hypotheses. Add config tests and simulator e
 ## Required protocol tests
 
 Round trip, minimum/maximum, truncated/oversized/unknown frames, invalid fragments, reassembly timeout/disconnect, duplicate ID and collision, cyclic graph, no-link and delayed path, hop cutoff, expiration/clock adjustment, receipt verification, exactly-once inbox effect, queue limits, retry budgets, direct preference and failure fallback. Use deterministic fixtures and clocks. Record schema and hex fixtures without real data as implementation advances.
+
+## Phase 1 LAB_V0 wire profile
+
+Keep the three proposed GATT UUIDs. Use connectable legacy advertising with just the
+service UUID, write-with-response RX, and indicated TX enabled by CCCD. GATT status
+and LAB link acceptance are separate. All multibyte values are big-endian.
+
+- Chunk version and flags are both zero. Transfer IDs are positive 31-bit integers
+  encoded in the u32 field, starting at 1 per connection and direction. Counts are
+  1–512. One ordered assembly per direction. Exact repeats of fragments in the
+  current or most recently completed transfer are ignored. Conflicts, gaps,
+  overflow, and a 30-second assembly deadline terminate the link.
+- Transmit chunk value size is at most min(512, negotiated ATT MTU minus 3).
+  Use MTU 23 until a successful callback. A capacity change after setup closes
+  the link to prevent changes to an in-flight transfer's fragment sizing.
+- The logical frame header is version 0, type u8, payload length u16. HELLO (1)
+  contains mode u8 (0 for LAB), a 16-byte random session UUID, maximum total frame
+  size u16 (4096), and capabilities u8 (bits 0 and 1 for central and peripheral).
+  Both HELLOs must complete before application sends. Session UUIDs change on each
+  service start. Among two ready links the smaller UUID in unsigned byte order
+  is the preferred initiator. UUIDs are unverified.
+- LAB_PAYLOAD (7) contains positive fixture number u32 (31-bit range), fixture
+  kind u8 (1 ASCII, 2 Unicode, 3 multi-fragment), and exact expected fixture
+  bytes. Fixtures are UTF-8 `BLE`, UTF-8 `Δ✓`, and the byte pattern 0 through
+  255 repeated four times. LINK_ACCEPTED (5) contains the fixture number u32.
+  ERROR (6) contains a nonzero reserved reason code u8. Phase 1 disconnects
+  locally on protocol errors and recognizes incoming ERROR frames.
+- Acceptance follows exact fixture validation and in-memory duplicate suppression.
+  Acceptance is scoped to this connection and carries no endpoint trust. Maximum
+  one outgoing fixture awaiting acceptance per link. No automatic fixture retries.
+  Each link retains at most eight queued acknowledgments and accepts at most
+  24 fixtures per 10-second window. The session retains the most recent 256
+  fixture numbers by peer UUID and checks conflicts within that window.
+- The adapter caps live GATT links at four including setup, central setup at
+  one, asynchronous callback work at 64, and backoff entries at 32. A fresh
+  filtered discovery triggers each connection attempt, with at least a second
+  between outbound attempts and exponential per-device cooldowns. GATT setup
+  stages time out after 12 seconds, a chunk operation after 5 seconds, and an
+  unaccepted outgoing fixture after 30 seconds.
+- Reference fixture #1 (ASCII) is `00 07 00 08 00 00 00 01 01 42 4c 45`.
+  Acceptance #1 is `00 05 00 04 00 00 00 01`.

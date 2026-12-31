@@ -93,3 +93,17 @@ All links are official references or original project sites, consulted 2026-12-3
 ## 7. Unresolved empirical questions
 
 Support for simultaneous client/server radio roles across the owner's three phones; service startup behavior on their Android builds; sustainable peer count and scan duty cycle; actual MTU; indoor/outdoor link availability; background discovery and lock behavior; performance when many participants share the collision domain; dependency and key management API compatibility. None can be certified from literature alone. See risk register and tests.
+
+## Phase 1 Android API verification
+
+- The adapter uses service-UUID-filtered scanning for the screen-off lab,
+  Nearby-device runtime grants and `neverForLocation`. Device filtering and
+  background behavior need T01/T03/T07 evidence. [Android scanner reference](https://developer.android.com/reference/android/bluetooth/le/BluetoothLeScanner), [Android Bluetooth permissions](https://developer.android.com/develop/connectivity/bluetooth/bt-permissions).
+- The foreground service declares `connectedDevice` and its specific
+  permission. The lab requires notifications to be enabled and provides Stop in
+  the notification and app. [Android foreground-service types](https://developer.android.com/develop/background-work/services/fgs/service-types), [Android BLE background guide](https://developer.android.com/develop/connectivity/bluetooth/ble/background).
+- The client starts writes with response and the server sends confirmed
+  indications. Both wait for callbacks between chunks. MTU starts at 23 and
+  uses the callback result after a successful exchange, including on OS versions
+  that request 517 when the first client negotiates. [Android GATT client reference](https://developer.android.com/reference/android/bluetooth/BluetoothGatt),
+  [Android GATT server reference](https://developer.android.com/reference/android/bluetooth/BluetoothGattServer).

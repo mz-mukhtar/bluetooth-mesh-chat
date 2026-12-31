@@ -48,3 +48,49 @@ A  - - - direct link must be unavailable - - - C
 Conduct only with owner authorization and consenting volunteers. No personal data, location tracking or public chat. Use predefined stationary outdoor, corridor, building obstruction, and mobile encounter scenarios with increasing participant counts where available; note topology and direct link verification. Keep traffic controlled; stop on device overheating, battery concern or user request. Record trial IDs and number of actual participating devices (not total students on campus). No emergency/safety guarantee. Compare direct-only and mesh under equivalent conditions, use anonymized aggregate results. Optional powered stationary phone is normal opt-in node, not required infrastructure.
 
 See TEST_PLAN.md for metrics and provisional thresholds; use ../tests/evidence/TEMPLATE.md and METRICS_TEMPLATE.csv. Do not commit real serials, MACs, coordinates or private logs.
+
+## Phase 1 phone procedure
+
+Use the same [debug APK](LOCAL_SETUP.md) on the three consenting phones.
+Record exact OS/API, model, app build, notification permission, power settings
+and alias. Use the [run template](../tests/evidence/TEMPLATE.md). Collect sanitized
+events before starting the next lab session, which clears the previous events.
+
+1. **T01/T02.** Build, inspect the APK permissions, and install on A/B/C with
+   explicit device selection. With only A/B active, set airplane mode and then
+   enable Bluetooth with Wi-Fi and mobile data off. Grant Nearby and notification
+   access. Enable the lab from the app, confirm its foreground notification, and
+   exchange a fixture.
+2. **T03.** Record scanner and advertiser availability, GATT roles and actual
+   MTU on both phones. Repeat with B/C and A/C as needed to exercise both roles
+   on every phone. Run all three lab services together and record observed
+   concurrent scanning, advertising, and ready links. Capture partial or
+   unsupported combinations explicitly.
+3. **T04.** With A/B ready and C stopped, alternate ASCII, Unicode and
+   multi-fragment fixtures. Wait for lab acceptance before pressing again on
+   that link. Run 20 sends in each direction against the direct threshold in
+   the test plan. Compare fixture number, kind, and byte count on both phones.
+   Each receive event follows exact byte validation. Compare sender-side
+   attempt and acceptance timings and check for duplicates.
+4. **T05/T06.** With consent, deny Nearby access, then grant it and begin a
+   session. Revoke permissions during a session and separately turn Bluetooth
+   off. Record the visible state and whether Android stopped the process.
+   Restore settings, explicitly enable again, then move peers out of range and
+   back. Record disconnect, resource cleanup, reconnect and any timeout.
+5. **T07 existing link.** Set a device screen lock on both participating test
+   phones if already authorized. With both ready, arm the locked test for a
+   peer on the sender and lock both phones within two minutes. Leave them
+   locked for 10–15 minutes. The sender has five slots at two-minute intervals.
+   After unlocking, collect the slot state, fixture/acceptance events, and
+   matching receiver events. Repeat with roles reversed. Note display and
+   keyguard state and foreground notification visibility.
+6. **T07 new discovery.** Start with no ready peer, both labs active and phones
+   physically out of range. Arm the next-peer test on the sender, lock both,
+   then bring them near before the first slot. Collect new scan/ready events,
+   timestamps, and at least five locked transfers for the case. Repeat with
+   roles reversed. Record skipped slots or late timers and repeat a controlled
+   run where needed. An ordinary timer can be delayed by device sleep.
+7. **T08.** Stop from the app, then repeat with Stop in the foreground
+   notification. Confirm the notification is removed and the other phone loses
+   the connection. Keep observing past the reconnect window and confirm the
+   stopped phone does not reappear until a user enables the lab again.

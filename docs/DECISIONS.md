@@ -22,3 +22,11 @@ Baseline 2026-12-31. "Established" reflects owner direction; "proposed baseline"
 | D16 | Proposed baseline | User-selected mesh enable, relay toggle and user stop; no concealed autostart; private notifications off by default. |
 
 See RESEARCH.md for sources and RISKS_AND_OPEN_QUESTIONS.md for pending decisions. Avoid freezing dependency versions, BLE performance or crypto implementation until the relevant phase verifies them.
+
+## Phase 1 implementation decisions
+
+| ID | Status | Decision and rationale |
+|---|---|---|
+| D17 | Implemented, phone evidence pending | API 31 minimum based on owner confirmation that A/B/C support Android 12 or later. Internal app ID is `org.offlinemesh.chat`. Compile and target API 35 with the pinned toolchain in [local setup](LOCAL_SETUP.md). |
+| D18 | Implemented, phone evidence pending | Use a BLE package within `app` and a separate `mesh-core` JVM module. Keep the proposed GATT UUIDs, use indicated TX and require a visible lab notification. Use the [Phase 1 wire profile](MESH_PROTOCOL.md#phase-1-lab_v0-wire-profile) for exact synthetic frames and link acceptance. |
+| D19 | Implemented, phone evidence pending | The user can arm a five-slot lock test for a specific current link or the first ready link. Each slot sends one fixed fixture while the screen is off and the device is locked. Record skipped and late slots. Timers use the running service and are subject to ordinary device sleep. |

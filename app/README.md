@@ -1,5 +1,10 @@
-# Android app placeholder
+# Bluetooth Mesh Lab
 
-Phase 0 intentionally does not contain a fake Gradle project, APK, or application implementation. Phase 1 must create the actual native Kotlin/Compose project and pin compatible toolchain versions after inventorying the owner's Android SDK and phones. See docs/LOCAL_SETUP.md, docs/ARCHITECTURE.md and prompts/PHASE_01.md.
+Phase 1 debug APK for direct BLE fixture tests. The Compose screen shows
+permissions, scanner and advertiser availability, ready peers, GATT role/MTU,
+and a redacted in-memory event list. The foreground notification provides a
+Stop action. The app uses fixed ASCII, Unicode, and 1 KiB synthetic fixtures.
 
-Suggested package convention: a temporary reverse-domain namespace such as org.offlinemesh.chat (owner may choose a real application ID before distribution). Keep the app shell in this directory; pure modules may live alongside it in the root Gradle project. Do not treat the name as a registered brand or authority.
+Build and install instructions are in [local setup](../docs/LOCAL_SETUP.md).
+Use the [Phase 1 phone procedure](../docs/FIELD_TEST_GUIDE.md#phase-1-phone-procedure)
+to collect test evidence and check the [gate record](../docs/PROGRESS.md).
