@@ -16,7 +16,7 @@ Phase 1 baseline status: Phase 0 accepted. Phase 1 implementation, independent r
 | 2 | Router, journal, BLE extension (D27–28) | [78 host tests](../tests/evidence/phase-02-host.md) passed | Deferred | Pending |
 | 3 | Encrypted diagnostic mesh, QR pins and receipts (D29–30) | [98 integrated tests and independent source recheck](../tests/evidence/phase-03-host.md) passed | Deferred | Pending |
 | 4 | Software lifecycle checkpoint | [100 JVM tests, build and lint passed](../tests/evidence/phase-04-host.md) | NOT RUN, third device unavailable | Pending |
-| 5 | Messaging prototype and protected history; [independent findings corrected](../tests/evidence/phase-45-independent-review.md) | [103 JVM tests, build and lint passed](../tests/evidence/phase-05-host.md) | NOT RUN, third device unavailable | Pending |
+| 5 | Messaging prototype and protected history; [independent findings corrected](../tests/evidence/phase-45-independent-review.md) | [104 integrated JVM tests, build, lint and clean-copy verification passed](../tests/evidence/phase-45-final.md) | NOT RUN, third device unavailable | Pending |
 | 6 | Not started | Not run | Not run | Pending |
 | 7 | Not started | Not run | Not run | Pending |
 | 8 | Deferred | Not run | Not run | Pending |
@@ -117,6 +117,8 @@ Organizer check: run `python3 scripts/check_repository.py`. This verifies file p
 - Gate state (implementation complete / automated pass / physical pass / owner accepted / blocked):
 
 ## Combined sprint • 2027-01-01
+
+- Phase 4–5 branch `phase-4-5-reliability-ux` from `a1c9471`. Implementation checkpoints `fcd7d93` and `1c0b9d2`, independent source review correction `529114c`. The [final host report](../tests/evidence/phase-45-final.md) records 104 passing tests, clean-copy build, APK signature, manifest and backup checks. No physical test was run in this sprint. [All remaining Phase 1–5 phone tests](PHYSICAL_ACCEPTANCE_1_5.md) and owner gates remain open; Phase 6 has not started.
 
 - Codex, branch `phase-2-3-mesh-security` from `08c114d`. Phase 2 checkpoint `11b9111` implements direct-first routing, versioned frames and SQLite persistence. Phase 3 checkpoint `e1c7aee` adds QR pins, encrypted storage, signatures, HPKE and authenticated receipts. Independent source review and recheck covered the corrections in `f57fa3a`.
 - R02–R07, R09, R11–R13, R16–R17. Host portions of T09–T25 and the Phase 1 regression suite passed. 98 tests, zero skips, lint zero errors and six warnings, debug APK v2 signature and permissions checked. See [Phase 2](../tests/evidence/phase-02-host.md) and [Phase 3](../tests/evidence/phase-03-host.md) for commands, artifact hash, test details and limitations.
