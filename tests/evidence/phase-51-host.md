@@ -7,7 +7,17 @@
 - Prior baseline: `0.4-6-prototype`, 109 JVM tests and an A/B direct encrypted message-request smoke test. See [the physical evidence](phase-45-two-device-smoke.md). The [independent source review](message-requests-independent-review.md) covers that uncommitted baseline; fixes were made for atomic admission, Ignore history, unverified link claims and bounded inventory responses.
 - No Phase 1–5 owner or physical acceptance is granted by this record. Phase 6 remains unstarted.
 
-## Host verification
+## Pre-review candidate host verification
+
+The results below apply to committed candidate `1a8cbc2` and its APK. The subsequent [independent review](phase-51-independent-release-review.md) identified release blockers. Corrections are in the working tree and must receive a fresh full run, new APK hash and device upgrade before this artifact can be published. The candidate hash below must not be used as the release checksum.
+
+## Corrected release candidate verification
+
+- Command: `GRADLE_USER_HOME=.gradle/sprint ANDROID_HOME=/home/theguy/Android/Sdk ANDROID_SDK_ROOT=/home/theguy/Android/Sdk ./gradlew --console=plain --offline --rerun-tasks :mesh-core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`.
+- Result: PASS on 2027-01-01, 55/55 actionable tasks executed, **118 JVM tests** (48 core, 70 app), zero failures or skips. Lint: 0 errors, 7 warnings. The first run after review failed one previous test because it still assumed the old five-minute post-cap retry; the test was updated to advance the documented hourly cooldown, and the full rerun passed. No regression test was deleted or skipped.
+- APK: `app/build/outputs/apk/debug/app-debug.apk`, `org.offlinemesh.chat`, version `0.5.0-alpha` code 6, minimum API 31, target 35. Size **31,181,249 bytes**; SHA-256 **`91378056f1169fc4629d46ab9be240a01b8c042bf853e2c70b07579b00d31c0b`**. The original debug certificate remains in use; v2 signature verified. Permissions inspection again found no Internet, network-state or location permission. Backup remains disabled.
+- Newly authorized third device C: Samsung SM-A165F, API 36, active Android user 0. It was the only connected ADB device, initially unauthorized; the owner approved USB debugging. No previous Mesh Chat package was installed. `adb install --user current -r` returned `Success`; package metadata matches version code 6/name `0.5.0-alpha`. The app launched, its process remained running, and no app fatal exception appeared in the inspected AndroidRuntime window. No message, relay or locked-screen test was performed. Phone A and tablet B remain on the pre-review candidate because they were not connected during the corrected build check; they need a compatible upgrade before controlled cross-device tests.
+- The [independent review record](phase-51-independent-release-review.md) lists the findings and corrections. Source inspection found no new network or location permission. Remaining physical and security gates stay open.
 
 | Check | Command or method | Result |
 |---|---|---|

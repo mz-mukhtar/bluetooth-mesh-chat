@@ -5,6 +5,7 @@ import android.os.SystemClock
 import com.google.crypto.tink.integration.android.AndroidKeystoreKmsClient
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
@@ -137,6 +138,7 @@ internal class MeshSession(
 ) {
     val view = MutableStateFlow<MeshView?>(null)
     private val queue = Channel<suspend MeshSession.() -> Unit>(64)
+    private val lastIncomingDropNote = AtomicLong(0)
     private val peers = mutableMapOf<PeerHandle, Neighbor>()
     private val nextSend = mutableMapOf<Id, Long>()
     private val ready = mutableSetOf<PeerHandle>()
@@ -196,9 +198,16 @@ internal class MeshSession(
         view.value = null
     }
 
-    private fun submit(task: suspend MeshSession.() -> Unit): Boolean {
+    private fun submit(dropIncomingOnFull: Boolean = false, task: suspend MeshSession.() -> Unit): Boolean {
         val accepted = queue.trySend(task).isSuccess
-        if (!accepted && job.isActive) fatal("Mesh busy · restart to resume")
+        if (!accepted && job.isActive) {
+            if (dropIncomingOnFull) {
+                val now = SystemClock.elapsedRealtime()
+                val last = lastIncomingDropNote.get()
+                if (now - last >= 60_000 && lastIncomingDropNote.compareAndSet(last, now))
+                    LabConsole.note("Incoming mesh frames dropped · queue busy")
+            } else fatal("Mesh busy · restart to resume")
+        }
         return accepted
     }
 
@@ -311,7 +320,7 @@ internal class MeshSession(
         LabConsole.note("Mesh ready · link ${handle.value} · relay ${if (hello.relay) "on" else "off"}")
     }
 
-    fun receive(handle: PeerHandle, bytes: ByteArray) = submit {
+    fun receive(handle: PeerHandle, bytes: ByteArray) = submit(dropIncomingOnFull = true) {
         val frame = MeshWire.decode(bytes) ?: return@submit withContext(Dispatchers.Main) { closePeer(handle) }
         if (frame is Hello) {
             if (handle in ready) greet(handle, frame)

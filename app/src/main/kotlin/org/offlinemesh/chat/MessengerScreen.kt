@@ -36,7 +36,11 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.offlinemesh.core.Id
 import java.text.DateFormat
+import java.util.Base64
 import java.util.Date
+
+/** Full immutable ID as a Compose key; hashCode can collide for attacker-chosen IDs. */
+internal fun stableItemKey(id: Id): String = Base64.getUrlEncoder().withoutPadding().encodeToString(id.bytes())
 
 @Composable
 internal fun MessengerScreen(
@@ -189,7 +193,7 @@ private fun MeshScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        items(links, key = { it.node.hashCode() }) { link ->
+        items(links, key = { stableItemKey(it.node) }) { link ->
             Card(Modifier.fillMaxWidth().clickable { selected = if (selected == link.node) null else link.node }) {
                 Column(Modifier.padding(14.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -262,7 +266,7 @@ private fun ChatsScreen(
                 label = { Text("Search chats") }, singleLine = true)
             TextButton(contacts) { Text("New conversation · choose verified contact") }
         }
-        items(view?.unsaved.orEmpty(), key = { it.contact.id.hashCode() }) { sender ->
+        items(view?.unsaved.orEmpty(), key = { stableItemKey(it.contact.id) }) { sender ->
             val latest = view?.messages?.firstOrNull { it.contact == sender.contact.id }
             ChatRow("Not in your contacts", seed(sender.contact.id), latest?.text ?: "New sender",
                 "${sender.count} of ${SecureEndpoint.MESSAGES} messages · tap to review",
@@ -312,7 +316,7 @@ private fun MessageList(messages: List<ConversationItem>, empty: String, modifie
     LazyColumn(modifier, state = list, contentPadding = PaddingValues(16.dp), reverseLayout = true,
         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom)) {
         if (messages.isEmpty()) item { Text(empty) }
-        items(messages.asReversed(), key = { it.id.hashCode() }) { message ->
+        items(messages.asReversed(), key = { stableItemKey(it.id) }) { message ->
             Column(Modifier.fillMaxWidth(), horizontalAlignment =
                 if (message.outgoing) Alignment.End else Alignment.Start) {
                 Surface(shape = RoundedCornerShape(18.dp, 18.dp,

@@ -223,8 +223,10 @@ class Router(
         return true
     }
 
+    // A receipt was already encrypted and durably addressed while the sender descriptor was
+    // available. Ignoring that sender later must not strand the authenticated receipt.
     private fun reachable(header: Header) =
-        if (header.kind == Kind.RECEIPT) endpoint.answerable(header.destination) else endpoint.pinned(header.destination)
+        header.kind == Kind.RECEIPT || endpoint.pinned(header.destination)
 
     private fun transfer(row: Entry): Transfer {
         val value = checkNotNull(row.envelope)
@@ -236,14 +238,16 @@ class Router(
         // Reserve the final slot for a future direct encounter.
         if (previous == null && row.attempts.size >= (if (direct) Limits.PEERS else Limits.PEERS - 1)) return null
         if (previous != null && (previous.accepted || previous.retryAt > now)) return null
-        // A spent budget ends relay offers. The destination itself is still tried, slowly, until expiry,
-        // because it may refuse a sender now and save them later.
-        if (previous != null && previous.total >= Limits.TRIES && !direct) return null
+        // A spent budget ends relay offers. Direct delivery can resume on the same live link
+        // after cooldown if the recipient verifies a sender later. The lifetime and direct cap
+        // bound this even if the link never disconnects.
+        if (previous != null && previous.total >= (if (direct) Limits.DIRECT_TRIES else Limits.TRIES)) return null
         val count = if (previous?.session == peer.session) previous.count else 0
-        if (count >= 3) return null
+        if (count >= 3 && !direct) return null
         val total = previous?.total ?: 0
-        val interval = minOf(300_000L, Limits.TIMEOUT + (Limits.TIMEOUT shl total))
-        return Attempt(peer.session, count + 1, minOf(total + 1, Limits.TRIES), now + interval)
+        val interval = if (direct && total >= Limits.TRIES) 3_600_000L
+            else minOf(300_000L, Limits.TIMEOUT + (Limits.TIMEOUT shl total))
+        return Attempt(peer.session, count + 1, total + 1, now + interval)
     }
 
     fun disconnected(peer: Id) { flights.remove(peer) }

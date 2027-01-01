@@ -83,8 +83,8 @@ under T03–T08 before owner gate review.
 ## Open after 0.4-6 (2027-01-01)
 
 - Unsaved senders allow unsolicited messages and slot filling by anyone with the recipient's public QR. There is no block list. Owner decision needed before private use.
-- The D35 and D36 changes have had no independent security or code review.
-- A held or undeliverable message now retries every 5 minutes for up to 24 hours while connected. Battery effect is not measured.
+- The D35 and D36 baseline had no independent review when first installed. The later Phase 5.1 independent source review found and prompted direct-retry, list-key and receipt corrections; physical security acceptance remains open.
+- A held direct message retries at a bounded pace on a stable connection: short backoff for the first eight attempts, then at most hourly, with 32 durable attempts and original expiry. Battery effect is not measured.
 - Relayed delivery of the larger plaintext has host coverage only; it needs device C.
 
 ## Phase 5.1 alpha residual risks
@@ -93,3 +93,4 @@ under T03–T08 before owner gate review.
 - Unverified HELLO IDs can misdirect or stall routing while a hostile local link is present. They are no longer shown as verified contacts. Link authentication and secure capability negotiation require a future reviewed protocol change; mixed older builds may repeatedly reject the new text form until expiry.
 - Anyone with a recipient's public QR can create sender keys and fill the bounded eight request slots. Ignore hides old history but does not block future attempts; changing identity can evade per-sender limits. Control and transfer budgets bound honest-node work, but nearby hostile traffic and battery impact require measurement.
 - Phone UI and direct delivery evidence must not be generalized to multi-hop, locked-screen, Doze, large-font accessibility or diverse OEM reliability. All earlier acceptance gates remain pending.
+- Incoming frame bursts are dropped when the 64-task actor queue is full instead of stopping the mesh. Transport-level load and battery behavior against hostile nearby traffic remain unmeasured. An unauthenticated HELLO can still occupy a claimed routing ID and delay a legitimate connection; no false authenticated receipt is implied.

@@ -12,6 +12,8 @@ object Limits {
     const val SEEN = 4096
     const val PEERS = 16
     const val TRIES = 8
+    /** Direct attempts spread over the 24-hour envelope life; relay offers still stop at TRIES. */
+    const val DIRECT_TRIES = 32
     const val TIMEOUT = 30_000L
     const val TEXT = 1024
 }

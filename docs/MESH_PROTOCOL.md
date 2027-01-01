@@ -185,7 +185,7 @@ Each live box has at most 256 envelopes of at most 2216 bytes, below 1 MiB. Entr
 
 ## Change in 0.4-6 (D35, D36)
 
-Envelope, header and frame encodings are unchanged. Only the encrypted plaintext of a text changed: `0x80` (kind TEXT with the introduction bit), 69-byte sender descriptor, UTF-8 text. Builds up to `0.4-5` reject this, so both ends need `0.4-6` or later; `0.4-6` still accepts the old form from saved contacts. A destination that rejects a transfer is retried as in D36.
+Envelope, header and frame encodings are unchanged. Only the encrypted plaintext of a text changed: `0x80` (kind TEXT with the introduction bit), 69-byte sender descriptor, UTF-8 text. Builds up to `0.4-5` reject this, so both ends need `0.4-6` or later; `0.4-6` still accepts the old form from saved contacts. A destination that rejects a transfer is retried as in D36, including on a stable link after cooldown. The durable direct cap is 32 and attempts after the eighth are paced no faster than hourly, within the original envelope expiry. Relay retry policy is unchanged. Already encrypted and stored endpoint receipts remain eligible to send after Ignore removes an unsaved sender descriptor. These changes require no frame or journal migration.
 
 ## Phase 5.1 controlled alpha
 

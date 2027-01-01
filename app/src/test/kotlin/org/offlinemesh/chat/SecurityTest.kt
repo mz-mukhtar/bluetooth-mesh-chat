@@ -13,6 +13,24 @@ import java.util.UUID
 import kotlin.random.Random
 
 class SecurityTest {
+    @Test fun fullIdKeysDoNotCollideWhenArrayHashesDo() {
+        val first = ByteArray(16)
+        val second = first.copyOf().apply { this[14] = 1; this[15] = (-31).toByte() }
+        assertEquals(Id(first).hashCode(), Id(second).hashCode())
+        assertNotEquals(stableItemKey(Id(first)), stableItemKey(Id(second)))
+    }
+
+    @Test fun ignoredUnknownSenderStillReceivesAlreadySealedReceipt() {
+        c.remove(1, a.identity) {}
+        val id = sender.enqueue(c.identity, "fixture-0001".encodeToByteArray())
+        val transfer = sender.next(listOf(net.neighbor(2)))!!.frame as Transfer
+        assertTrue(recipient.receive(a.identity, transfer) is Commit)
+        assertEquals(1, c.unsaved.size)
+        c.forget(a.identity)
+        assertTrue(c.unsaved.isEmpty())
+        assertTrue(recipient.next(listOf(net.neighbor(0)))?.frame is Transfer)
+        assertFalse(sender.entries.single { it.id == id }.delivered)
+    }
     @Test fun customDraftValidationUsesExactUtf8Bytes() {
         val texts = listOf("Hello 123!?", "Line one\n  line two  ", "ሰላም እንዴት ነህ", "مرحبا بالعالم", "👋🏽😀 مرحبا ሰላም")
         for (text in texts) assertArrayEquals(text.encodeToByteArray(),
@@ -133,11 +151,13 @@ class SecurityTest {
         reject { recipient.enqueue(a.identity, "fixture-0001".encodeToByteArray()) }
         repeat(12) { reconnectAndSend() }
         val held = sender.entries.single { it.box == Box.OUT && !it.delivered }
-        assertEquals(8, held.attempts.values.single().total)
+        // Direct attempts continue at a bounded hourly pace after relay's eight-attempt cap.
+        assertTrue(held.attempts.values.single().total in Limits.TRIES..Limits.DIRECT_TRIES)
         c.pin(1, a.self, null) {}
         assertTrue(c.unsaved.isEmpty())
-        reconnectAndSend()
-        net.run(0 to 2) // The receipt travels back.
+        // The new policy deliberately slows attempts after the eighth; wait for that cooldown.
+        net.advance(3_600_000)
+        net.run(0 to 2) // The stable link carries the held text and receipt.
         assertEquals(11, sender.entries.count { it.box == Box.OUT && it.delivered })
     }
 

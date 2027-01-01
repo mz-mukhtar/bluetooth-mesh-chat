@@ -34,7 +34,9 @@ The current secure wire format needs compatible builds on the communicating devi
 - **Settings and About:** explicit mesh controls, relay preference, theme, local history action, developer information and dependency notices.
 - **Diagnostics:** separate synthetic BLE test tools; they are not the secure chat profile.
 
-The original M mark is shown above. App screenshots are being reviewed for privacy before publication; no private contact identifiers or real messages are included in the source repository.
+The original M mark is shown above. This Chats image is an **illustrative privacy-redacted edit** of the running Android app: the contact label, preview and system status bar were replaced with synthetic content. It is not evidence of a new message being delivered on the release build. Additional screen captures remain pending privacy review.
+
+<img src="docs/assets/chats-sanitized-illustrative.png" alt="Illustrative privacy-redacted Mesh Chat Chats screen in dark theme" width="260" />
 
 ## Current evidence and limits
 

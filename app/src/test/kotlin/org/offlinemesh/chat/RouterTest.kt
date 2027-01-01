@@ -244,14 +244,49 @@ class RouterTest {
             assertNull(sender.next(listOf(net.neighbor(2))))
             net.wall += 331_000
             sender.tick(net.wall, net.wall)
-            if (i % 3 == 2) assertNull(sender.next(listOf(peer)))
+            // Direct retry is now permitted on a stable session after cooldown.
         }
         // The budget is spent, yet the destination is still tried slowly: it may save the sender later.
         val later = net.neighbor(2).copy(session = UUID(0, 9))
         assertNotNull(sender.next(listOf(later)))
-        assertEquals(8, sender.entries.single().attempts.values.single().total)
+        assertEquals(9, sender.entries.single().attempts.values.single().total)
         sender = net.restart(0)
         assertNull(sender.next(listOf(later.copy(session = UUID(0, 10)))))
+    }
+
+    @Test fun directRetryResumesOnTheSameSessionAfterCooldown() {
+        net.send()
+        val peer = net.neighbor(2)
+        repeat(3) {
+            assertNotNull(a.next(listOf(peer)))
+            assertNull(a.next(listOf(peer)))
+            net.advance(331_000)
+        }
+        // The recipient may have saved the sender without a BLE reconnect.
+        assertNotNull(a.next(listOf(peer)))
+        assertEquals(4, a.entries.single().attempts.getValue(peer.node).count)
+        val restored = net.restart(0)
+        assertNull(restored.next(listOf(peer)))
+        net.wall += 331_000
+        restored.tick(net.wall, net.wall)
+        assertNotNull(restored.next(listOf(peer)))
+        assertEquals(5, restored.entries.single().attempts.getValue(peer.node).total)
+    }
+
+    @Test fun stableDirectRetriesAreHourlyAfterEightAndExpire() {
+        net.send()
+        val peer = net.neighbor(2)
+        repeat(Limits.TRIES) {
+            assertNotNull(a.next(listOf(peer)))
+            net.advance(331_000)
+        }
+        assertNotNull(a.next(listOf(peer)))
+        net.advance(3_599_000)
+        assertNull(a.next(listOf(peer)))
+        net.advance(2_000)
+        assertNotNull(a.next(listOf(peer)))
+        net.advance(Limits.LIFE)
+        assertNull(a.next(listOf(peer)))
     }
 
     @Test fun relayOffersStopWhenTheBudgetIsSpent() {
