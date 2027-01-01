@@ -3,6 +3,8 @@
 Baseline date: 2026-12-31
 Active phase: combined 4 and 5 — software implementation complete, physical and owner gates pending.
 
+Repository branch status: `main` contains the linear Phase 0–5 history and is the sole active development branch. The earlier phase checkpoints remain reachable by commit hash; consolidating branches did not change any acceptance result.
+
 On 2027-01-01 the owner authorized both milestones from `08c114d` on a new local branch, `phase-2-3-mesh-security`. This exception to sequential gating defers all outstanding Phase 1 phone checks and acceptance. Physical work and ADB are outside this sprint. T01, C for T02/T03, T05, range loss for T06, all three T07 cases and notification Stop for T08 remain due. T04 passed on A/B with owner review pending. All three owner gates remain open.
 
 The owner then authorized combined Phase 4–5 development from `a1c9471` on `phase-4-5-reliability-ux`. The third phone is unavailable. All remaining physical acceptance for Phases 1–5 is deferred. Earlier screen-on A/B evidence remains valid for that build and needs integrated-build regression. No gate is accepted by this authorization.
