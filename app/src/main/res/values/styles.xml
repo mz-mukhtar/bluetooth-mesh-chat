@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.MeshChat" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowSplashScreenBackground">@color/mesh_icon_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_mesh_monochrome</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

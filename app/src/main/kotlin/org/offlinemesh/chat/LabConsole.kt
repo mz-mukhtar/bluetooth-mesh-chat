@@ -15,6 +15,8 @@ internal data class LabState(
     val lockRun: String? = null,
     val peers: Map<PeerHandle, TransportEvent.PeerReady> = emptyMap(),
     val events: List<String> = emptyList(),
+    val discoveryObservations: Int = 0,
+    val latestScanRssi: Int? = null,
 )
 
 internal object LabConsole {
@@ -31,7 +33,8 @@ internal object LabConsole {
 
     fun status(text: String) = current.update { it.copy(status = text) }
 
-    fun stop() = current.update { it.copy(mesh = null, active = false, status = "Stopped", lockRun = null, peers = emptyMap()) }
+    fun stop() = current.update { it.copy(mesh = null, active = false, status = "Stopped", lockRun = null,
+        peers = emptyMap(), discoveryObservations = 0, latestScanRssi = null) }
 
     fun lockRun(text: String?) = current.update { it.copy(lockRun = text) }
 
@@ -51,7 +54,11 @@ internal object LabConsole {
                 event.message
             }
             is TransportEvent.Error -> event.message
-            is TransportEvent.PeerSeen -> "Service seen · ${event.rssi} dBm$lockLabel"
+            is TransportEvent.PeerSeen -> {
+                current.update { it.copy(discoveryObservations = (it.discoveryObservations + 1).coerceAtMost(1_000_000),
+                    latestScanRssi = event.rssi) }
+                "Service seen · ${event.rssi} dBm$lockLabel"
+            }
             is TransportEvent.PeerReady -> {
                 current.update { it.copy(peers = it.peers + (event.peer to event)) }
                 "Ready · link ${event.peer.value} · ${event.alias} · ${event.role.name.lowercase()} · MTU ${event.mtu} · chunk ${event.chunk}$lockLabel"

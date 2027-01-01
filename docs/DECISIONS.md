@@ -57,3 +57,19 @@ See RESEARCH.md for sources and RISKS_AND_OPEN_QUESTIONS.md for pending decision
 
 - D29 implements D11 with pinned Tink Android HPKE X25519/HKDF-SHA256/AES-256-GCM and independent Ed25519, no output prefixes. Canonical descriptor and receipt rules are in [security design](SECURITY_DESIGN.md).
 - D30 uses Keystore-wrapped Tink keysets, per-record AEAD and an app-private SQLite database. A user-started secure session selects relay on/off until Stop. Only direct fixture lab mode enables legacy lock tests. A new connection starts an encounter while destination cooldowns and total attempts survive reconnect.
+
+## One-sided messaging, retries and visual design (owner request, 2027-01-01)
+
+D35 amends D29. A text is accepted from a sender the recipient has not saved, so only one party needs the other's QR code. Each text carries the sender's 69-byte public descriptor inside the encrypted body. At most 8 unsaved senders are kept, 10 messages each, and further ones are held until the sender is saved or ignored. Unsaved senders are shown as unproven, and saving one asks for a fingerprint comparison. The owner asked for the 10-message allowance. The hold at the limit, the cap of 8 and the fingerprint prompt are implementer defaults the owner may change.
+
+D36 amends the retry budget. After 8 attempts a relay gets no more offers, but the destination itself is still tried, at most once every 5 minutes and 3 times per connection, until the envelope expires. Without this a message refused while the sender was unsaved could never be delivered.
+
+D37 sets one app-wide dark and light color scheme, drawn tab icons, a Mesh tab with a live link map, and a pending reason under each outgoing message that states only what the sending device knows.
+
+## Phase 5.1 controlled alpha (owner authorization, 2027-01-01)
+
+D38 permits arbitrary, non-sensitive test text in the secure chat workflow. The service validates nonblank, well-formed Unicode at 1–1024 UTF-8 bytes without trimming. Encrypted durable enqueue must finish before the composer clears. The insecure lab remains a separate profile and the synthetic fixture control stays in Diagnostics. This amends the prior development-only fixture gate; security and physical owner acceptance remain pending.
+
+D39 resolves the independent D35 review's atomicity finding. An unknown sender's protected request counter, inbox entry and recipient receipt commit in one SQLite transaction. In-memory count publishes only after commit. Ignoring an unsaved sender removes their archived plaintext but preserves replay records; it does not block future messages. Inbound inventory responses now have a separate bounded token budget. The unauthenticated mesh HELLO remains a routing hint only: the UI shows an unverified nearby link, never a saved contact identity from that claim.
+
+D40 introduces a centralized navy/cyan Compose theme, adaptive and monochrome M mark, generic notification symbol, structured Settings and an offline About screen. The user may choose a relay preference for the next explicit service start; an active service is not silently restarted. The user authorized a signed debug alpha for controlled testing on consenting devices and publication through a prerelease. No project license has been selected, so source visibility must not be described as an open-source grant. Physical and security acceptance gates remain pending.

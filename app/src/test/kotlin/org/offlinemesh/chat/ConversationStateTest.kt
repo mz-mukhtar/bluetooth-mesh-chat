@@ -26,6 +26,12 @@ class ConversationStateTest {
         assertEquals("Expired", conversationItems(
             conversationRows(listOf(row.tombstone()), listOf(row)), origin, 12_000,
         ).single().state)
+        val offered = row.copy(attempts = mapOf(destination to Attempt(UUID(0, 1), 1, 1, 3000)))
+        assertEquals(STOPPED_NOTE, waitingNote(row, "Queued", null))
+        assertEquals("Waiting for recipient connection", waitingNote(offered, "Queued", emptySet()))
+        assertEquals("No recipient acceptance yet · retry when eligible", waitingNote(offered, "Queued", setOf(destination)))
+        assertEquals("Awaiting verified delivery receipt", waitingNote(accepted, "Forwarded", setOf(destination)))
+        assertNull(waitingNote(accepted.copy(delivered = true), "Delivered", setOf(destination)))
         val sending = conversationItems(listOf(accepted), origin, 2000, setOf(row.id)).single()
         assertEquals("Sending", sending.state)
         val self = SecureEndpoint(KeysetHandle.generateNew(Suite.hpke, RegistryConfiguration.get()),

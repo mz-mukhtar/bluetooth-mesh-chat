@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" role="img" aria-label="Mesh Chat connected M logo">
+  <rect width="108" height="108" rx="24" fill="#0B1424"/>
+  <path d="M23 77V34l31 28 31-28v43" fill="none" stroke="#36D9F5" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="#36D9F5"><circle cx="23" cy="34" r="8"/><circle cx="85" cy="34" r="8"/><circle cx="54" cy="62" r="8"/><circle cx="23" cy="77" r="8"/><circle cx="85" cy="77" r="8"/></g>
+</svg>

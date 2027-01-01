@@ -1,6 +1,6 @@
 # Deferred physical acceptance, Phases 1–5
 
-Status on 2027-01-01 is pending owner authorization for a later device session. Device C is unavailable. Use the same `0.4-5-prototype` APK from source checkpoint `529114c` on consenting A, B and C when available. Its current SHA-256 is `0e2e5897f2fa393b34acff7c52f98287985d1366f69a278f5e72b103471ad137`; verify the exact APK before installation. The [field guide](FIELD_TEST_GUIDE.md) supplies setup, lock classifications and sanitized evidence rules. Use synthetic fixtures only. For every row, record device model/API, permissions, battery and radio state, exact attempts, timestamps, failures and observed events in the [evidence template](../tests/evidence/TEMPLATE.md). No row below was performed on the integrated build.
+Status on 2027-01-01 is deferred to a later owner-authorized acceptance session. Device C is unavailable. The controlled `0.5.0-alpha` test build (code 6) is installed on consenting A and B; its SHA-256 is `6fce0a449523c99b2bf809fcffa7b8d110e5640343091dd0ad3e73a37a3d3bb1`. Confirm the exact same build on all participating devices before a future run. The [field guide](FIELD_TEST_GUIDE.md) supplies setup, lock classifications and sanitized evidence rules. Use synthetic or non-sensitive controlled content only. For every row, record device model/API, permissions, battery and radio state, exact attempts, timestamps, failures and observed events in the [evidence template](../tests/evidence/TEMPLATE.md). The earlier [two-device smoke run](../tests/evidence/phase-45-two-device-smoke.md) covered parts of a few rows on older builds; the [Phase 5.1 upgrade check](../tests/evidence/phase-51-host.md) is not an acceptance run. Neither completes a phase gate.
 
 Earlier `0.2-lab` A/B screen-on results remain evidence for that specific build. T04 passed on A/B, while T02, T03, T06 and T08 were partial. Repeat them on the integrated build to check regression. Host simulations for T09–T25 and T26–T38 do not establish radio or UI acceptance.
 
@@ -8,14 +8,14 @@ Approximate durations assume peers are already charged and the three-phone topol
 
 | Order and ID | Devices and preconditions | Acceptance and controls | Evidence and duration | Current status |
 |---|---|---|---|---|
-| A · T01 | 2, airplane mode, only Bluetooth on | Exchange exact fixtures both ways with no runtime network permission | Paired link events and APK permissions, 15 min | NOT RUN |
-| A · T02 | 3, same APK, API 31+ | Install and launch on each, build/test/lint already host passed | Build hash, per-device API and launch state, 20 min | INCONCLUSIVE on old build, C pending |
-| A · T03 | 3, mesh enabled in turn | Each phone scans, advertises, serves and connects; record unsupported combinations | Role/MTU/link events, 30 min | INCONCLUSIVE on old build, C pending |
-| A · T04 | 2, direct Ready, C stopped | 20 numbered fixtures each direction, at least 19/20 within 15 s and no duplicate or incorrect payload | Sender/receiver events and counts, 30 min | PASS on A/B old build, integrated regression NOT RUN |
+| A · T01 | 2, airplane mode, only Bluetooth on | Exchange exact fixtures both ways with no runtime network permission | Paired link events and APK permissions, 15 min | Integrated direct lab PASS on A/B, owner review pending; secure mode offline not shown |
+| A · T02 | 3, same APK, API 31+ | Install and launch on each, build/test/lint already host passed | Build hash, per-device API and launch state, 20 min | INCONCLUSIVE, integrated build launches on A/B, C pending |
+| A · T03 | 3, mesh enabled in turn | Each phone scans, advertises, serves and connects; record unsupported combinations | Role/MTU/link events, 30 min | INCONCLUSIVE, both BLE roles shown on A/B integrated build, C pending |
+| A · T04 | 2, direct Ready, C stopped | 20 numbered fixtures each direction, at least 19/20 within 15 s and no duplicate or incorrect payload | Sender/receiver events and counts, 30 min | Integrated A/B regression PASS (20/20 each way), owner review pending |
 | B · T05 | 2, owner-controlled permissions and Bluetooth | Denial, revocation and Bluetooth off stop safely; explicit recovery works | UI and service events for each state, 25 min | NOT RUN |
 | B · T06 | 2, move peer out/in range | Link loss releases resources; reconnection and transfer work without stale Ready | Link/drop/retry events, 25 min | INCONCLUSIVE on old build, range loss pending |
-| B · T08 | 2, visible service | App Stop and notification Stop end scan, advert, GATT and notification; no automatic return | Both devices’ events, 15 min | INCONCLUSIVE on old build, notification Stop pending |
-| C · T18 | 2, first unlock, secure mode | Distinct stable identities, mutual QR pins, matching full fingerprint, encrypted fixture round trip | Redacted screenshots and events, 25 min | NOT RUN |
+| B · T08 | 2, visible service | App Stop and notification Stop end scan, advert, GATT and notification; no automatic return | Both devices’ events, 15 min | INCONCLUSIVE, integrated app Stop passed on A/B, notification Stop pending |
+| C · T18 | 2, first unlock, secure mode | Distinct stable identities, mutual QR pins, matching full fingerprint, encrypted fixture round trip | Redacted screenshots and events, 25 min | INCONCLUSIVE, distinct identities and one-way pin only, encrypted round trip not achieved |
 | C · T19 | 2, disposable slot | Wrong, malformed, self and changed keys fail or require explicit re-verification | Pin states before/after, 20 min | NOT RUN |
 | C · T20 | 2, controlled test harness | All tampered header/body/signature and unsupported modes rejected | Rejection counts, 30 min | NOT RUN |
 | C · T21 | 2, sender/recipient | Forged, wrong digest and replayed receipts never mark Delivered; genuine receipt does once | State transitions and receipts, 25 min | NOT RUN |
@@ -45,7 +45,7 @@ Approximate durations assume peers are already charged and the three-phone topol
 | H · T32 | 2 or 3, matched baseline and mesh load | Record battery, thermal and CPU observations for 30 min smoke and target 2 h; no inferred battery claim | Workload, power settings and samples, 3–5 h | NOT RUN |
 | I · T34 | 2, verified contacts and synthetic history | Queued, Sending, Forwarded, Delivered, Expired and Failed labels match authoritative journal; restart has no duplicate | UI plus storage state, 35 min | NOT RUN |
 | I · T35 | 3, fresh onboarding and contacts | Permissions, QR pins, composer fixture, relay toggle, Stop and diagnostics usable | Screens and action outcomes, 40 min | NOT RUN |
-| I · T36 | 2, phone and tablet, light/dark, large font | Empty, error and offline states, labels and touch targets remain readable | Accessible screen recordings or sanitized notes, 45 min | NOT RUN |
+| I · T36 | 2, phone and tablet, light/dark, large font | Empty, error and offline states, labels and touch targets remain readable | Accessible screen recordings or sanitized notes, 45 min | PARTIAL smoke only, status-bar defects found, large font not run |
 | I · T37 | 2, lock notification and confirmed clear | No private notification text; cleared local history, identity and replay state retained | Before/after protected state, 30 min | NOT RUN |
 | I · T38 | 3, integrated build | Repeat direct, relay, secure and background controls without regression | Cross-phase result ledger, 60 min | NOT RUN |
 

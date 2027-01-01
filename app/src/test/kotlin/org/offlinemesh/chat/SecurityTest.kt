@@ -9,13 +9,27 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.offlinemesh.core.*
 import org.offlinemesh.core.MeshFrame.*
+import java.util.UUID
 import kotlin.random.Random
 
 class SecurityTest {
-    @Test fun syntheticBoundaryRejectsPersonalDrafts() {
-        assertTrue(DevelopmentMessagePolicy.permits("fixture-0001"))
-        assertFalse(DevelopmentMessagePolicy.permits("hello"))
-        assertFalse(DevelopmentMessagePolicy.permits("fixture-0001 extra"))
+    @Test fun customDraftValidationUsesExactUtf8Bytes() {
+        val texts = listOf("Hello 123!?", "Line one\n  line two  ", "ሰላም እንዴት ነህ", "مرحبا بالعالم", "👋🏽😀 مرحبا ሰላም")
+        for (text in texts) assertArrayEquals(text.encodeToByteArray(),
+            DevelopmentMessagePolicy.validate(text).bytes)
+        assertEquals(1024, DevelopmentMessagePolicy.validate("x".repeat(1024)).size)
+        assertFalse(DevelopmentMessagePolicy.validate("😀".repeat(257)).valid)
+        assertFalse(DevelopmentMessagePolicy.validate("   \n\t").valid)
+        assertFalse(DevelopmentMessagePolicy.validate("").valid)
+        assertFalse(DevelopmentMessagePolicy.validate("bad\uD800").valid)
+    }
+
+    @Test fun secureCustomUnicodeRoundTripAndAuthenticatedReceipt() {
+        val text = "  ሰላም\nمرحبا 👋🏽  "
+        val id = sender.enqueue(c.identity, checkNotNull(DevelopmentMessagePolicy.validate(text).bytes))
+        net.run(0 to 2, 2 to 0)
+        assertEquals(text, recipient.entries.single { it.id == id }.history!!.bytes().decodeToString())
+        assertTrue(sender.entries.single { it.id == id }.delivered)
     }
 
     private val privateB = KeysetHandle.generateNew(Suite.hpke, RegistryConfiguration.get())
@@ -84,11 +98,101 @@ class SecurityTest {
         val value = sender.entries.single().envelope!!
         assertNull(b.open(value))
         c.pin(1, b.self, a.identity) {}
-        assertNull(c.open(value))
+        // A replaced contact is no longer trusted. Its text is only accepted as an unsaved sender's.
+        assertNotNull(c.open(value))
+        assertFalse(c.pinned(a.identity))
         c.pin(1, a.self, b.identity) {}
         assertNotNull(c.open(value))
         reject { c.pin(1, b.self, a.identity) { error("Write failed") } }
         assertNotNull(c.open(value))
+    }
+
+    private var session = 0L
+    private fun reconnectAndSend() {
+        net.advance(301_000)
+        var frame: MeshFrame? =
+            sender.next(listOf(Neighbor(c.identity, UUID(1, ++session), false)))?.frame ?: return
+        var to = 2
+        while (frame != null) {
+            val from = 2 - to
+            frame = net.routers[to].receive(net.node(from), frame)
+            to = from
+        }
+    }
+
+    @Test fun unsavedSenderIsAcceptedTenTimesThenHeldUntilSaved() {
+        c.remove(1, a.identity) {}
+        repeat(11) {
+            net.send()
+            net.advance(5000)
+            net.run(0 to 2)
+        }
+        assertEquals(10, sender.entries.count { it.box == Box.OUT && it.delivered })
+        assertEquals(10, c.unsaved.single().count)
+        assertEquals(10, recipient.entries.count { it.box == Box.IN })
+        reject { recipient.enqueue(a.identity, "fixture-0001".encodeToByteArray()) }
+        repeat(12) { reconnectAndSend() }
+        val held = sender.entries.single { it.box == Box.OUT && !it.delivered }
+        assertEquals(8, held.attempts.values.single().total)
+        c.pin(1, a.self, null) {}
+        assertTrue(c.unsaved.isEmpty())
+        reconnectAndSend()
+        net.run(0 to 2) // The receipt travels back.
+        assertEquals(11, sender.entries.count { it.box == Box.OUT && it.delivered })
+    }
+
+    private fun text(from: SecureEndpoint, to: Contact, number: Int): Envelope {
+        from.pin(1, to, null) {}
+        val header = Header(Profile.SECURE, Kind.TEXT, Id(ByteArray(16) { number.toByte() }),
+            from.identity, to.id, net.wall)
+        return from.seal(header, "fixture-0001".encodeToByteArray())
+    }
+
+    @Test fun onlyEightUnsavedSendersAreKept() {
+        c.remove(1, a.identity) {}
+        repeat(8) {
+            val envelope = text(endpoint(), c.self, it)
+            assertNotNull(c.open(envelope))
+            c.prepareAdmission(envelope)!!.let { it.persist(); it.committed() }
+        }
+        val ninth = text(endpoint(), c.self, 9)
+        assertNull(c.open(ninth))
+        c.forget(c.unsaved.first().contact.id)
+        assertNotNull(c.open(ninth))
+    }
+
+    @Test fun unsavedSenderCannotBorrowAnotherIdentity() {
+        c.remove(1, a.identity) {}
+        val attacker = KeysetHandle.generateNew(Suite.signing, RegistryConfiguration.get())
+        val header = Header(Profile.SECURE, Kind.TEXT, Id(ByteArray(16) { 7 }), a.identity, c.identity, net.wall)
+        fun forged(plain: ByteArray): Envelope {
+            val body = c.self.encrypt.encrypt(plain, Suite.context(header))
+            return Envelope(header, Id(body), Id(attacker.primitive<PublicKeySign>().sign(Suite.signed(header, body))))
+        }
+        val words = "fixture-0001".encodeToByteArray()
+        val flag = byteArrayOf(0x80.toByte())
+        assertNull(c.open(forged(flag + a.self.descriptor + words))) // Right key shown, wrong signer.
+        assertNull(c.open(forged(flag + b.self.descriptor + words))) // Descriptor is not the origin.
+        assertNull(c.open(forged(byteArrayOf(0) + words))) // No descriptor from an unsaved sender.
+        assertTrue(c.unsaved.isEmpty())
+    }
+
+    @Test fun unsavedSenderSurvivesRestartAndSavingClearsIt() {
+        val master = KeysetHandle.generateNew(Suite.storage, RegistryConfiguration.get()).primitive<Aead>()
+        val records = mutableMapOf<String, ByteArray>()
+        val write = { name: String, bytes: ByteArray -> records[name] = bytes }
+        val first = Vault(master, true, records::get, write)
+        val from = endpoint()
+        val envelope = text(from, first.endpoint.self, 1)
+        assertNotNull(first.endpoint.open(envelope))
+        first.endpoint.prepareAdmission(envelope)!!.let { it.persist(); it.committed() }
+        val second = Vault(master, false, records::get, write)
+        assertEquals(1, second.endpoint.unsaved.single().count)
+        assertEquals(from.identity, second.endpoint.unsaved.single().contact.id)
+        second.pin(1, from.self, null)
+        val third = Vault(master, false, records::get, write)
+        assertTrue(third.endpoint.unsaved.isEmpty())
+        assertTrue(third.endpoint.pinned(from.identity))
     }
 
     @Test fun qrImageRoundTrip() {

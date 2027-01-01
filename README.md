@@ -1,44 +1,56 @@
-# Bluetooth Mesh Chat
+<div align="center">
+  <img src="docs/assets/mesh-chat-mark.svg" alt="Mesh Chat connected M logo" width="104" />
 
-An Android prototype for offline, phone-to-phone messaging over Bluetooth Low Energy. Participating phones can send, receive, and voluntarily relay encrypted messages. A nearby recipient is preferred; otherwise the app can store an envelope and forward it when another participating phone becomes reachable.
+  # Mesh Chat
 
-> [!IMPORTANT]
-> This is a **development build**. It sends a fixed synthetic fixture only. Physical Bluetooth and security acceptance are still pending, so it is not ready for personal conversations, emergencies, or public deployment.
+  **Offline Bluetooth messaging between participating Android phones**
 
-## How it works
+  Experimental Alpha · Android 12+
+</div>
 
-```mermaid
-flowchart LR
-    A[Sender A] -->|Direct when reachable| C[Recipient C]
-    A -->|Encrypted envelope| B[Opted-in relay B]
-    B -->|Store, carry, forward| C
-    C -.->|Authenticated delivery receipt| A
-```
+> [!CAUTION]
+> This is a **debug-signed, debuggable experimental build** for consenting friends to test with **non-sensitive messages**. Security review and physical acceptance are incomplete. Delivery, background operation and multi-hop range are not guaranteed. Do not use it for emergencies or private conversations.
 
-- **Fully offline at runtime.** No account, SIM, server, internet relay, or location permission is required.
-- **Direct first.** An available recipient receives the message without an intermediate phone.
-- **Bounded forwarding.** Message IDs, hop limits, expiry, duplicate suppression, rate limits, retries, and persistent queues constrain mesh traffic.
-- **Endpoint encryption.** Tink HPKE protects the payload, Ed25519 authenticates the sender, and verified QR contact keys define the recipient. Relays forward opaque envelopes.
-- **Honest delivery states.** A GATT write or relay acceptance does not mean delivery. Only a verified recipient receipt marks a message Delivered.
-- **User control.** The mesh uses a visible, user-started foreground service. Relaying is optional and Stop releases radio operations.
+## Download APK
 
-The current app has **Chats, Contacts, Settings, and Diagnostics** screens. Chats and contacts use protected local storage; Diagnostics retains the synthetic transport tests. The secure service accepts only `fixture-0001` in this build, even if another draft is entered in the composer.
+**[Download Mesh Chat v0.5.0-alpha for Android 12+](https://github.com/mz-mukhtar/bluetooth-mesh-chat/releases/download/v0.5.0-alpha/BluetoothMeshChat-v0.5.0-alpha.apk)** · [All releases](https://github.com/mz-mukhtar/bluetooth-mesh-chat/releases) · [SHA-256 checksums](https://github.com/mz-mukhtar/bluetooth-mesh-chat/releases/download/v0.5.0-alpha/SHA256SUMS.txt)
 
-## Project status
+Download the APK from this repository's GitHub Release. On your Android phone, open the downloaded file and allow installation from that source when Android asks. Confirm the package is `org.offlinemesh.chat`. Future updates must be signed with the same test key to keep your local identity and history. The app needs Nearby devices and notification access for mesh operation; Camera is requested only when you choose QR scanning. It does not request Internet or location access.
 
-| Milestone | Software status | Acceptance status |
-|---|---|---|
-| Phase 1 · BLE transport | Implemented; earlier two-device screen-on regression passed | Remaining offline, locked-screen, lifecycle, and third-device checks pending |
-| Phase 2 · Mesh routing | Implemented; deterministic host tests passed | Three-device radio tests pending |
-| Phase 3 · Secure envelopes | Implemented; host crypto and receipt tests passed | Physical and security acceptance pending |
-| Phase 4 · Background reliability | Implemented; host lifecycle tests passed | Screen-off, Doze, recovery, and power measurements pending |
-| Phase 5 · Messaging UX | Implemented as a synthetic-only prototype | Physical UI and accessibility checks pending |
+## Get started
 
-The integrated `0.4-5-prototype` checkpoint passed **104 JVM tests**, Android lint with **0 errors**, APK assembly, a clean-copy build, signature and manifest inspection, and an independent source review. These results are software evidence; they do not establish locked-screen radio reliability or physical multi-hop delivery. See [progress](docs/PROGRESS.md), [final host evidence](tests/evidence/phase-45-final.md), and the [deferred acceptance matrix](docs/PHYSICAL_ACCEPTANCE_1_5.md).
+1. Install on each **consenting** Android 12+ device. Open the app; it creates a local cryptographic identity on that phone. No account, phone number, SIM or server is needed.
+2. In **Contacts**, show your public QR. The sender scans the recipient's QR and compares the full fingerprint in person before saving. A recipient may receive a limited, unverified **message request** without saving the sender first. A request is not proof of a person's name.
+3. Choose a verified contact from **Chats**, then explicitly **Start mesh**. Relaying for other users is optional in Settings. The visible foreground notification lets you stop the mesh.
+4. Write up to **1024 UTF-8 bytes** of text. The app encrypts and durably queues it. **Delivered** appears only after a verified receipt from the recipient. A nearby recipient is preferred; otherwise participating relays may store and forward the encrypted envelope when links become available.
 
-## Build and test
+The current secure wire format needs compatible builds on the communicating devices; use this same alpha on test phones. A friend can ignore a message request, but Ignore does not block future messages. Contact identities and private messages stay in protected local storage. Removing the app or clearing its data loses that device's identity.
 
-Requirements: JDK 21, Android SDK Platform 35 and Build Tools 35.0.0. The Gradle wrapper uses Gradle 8.11.1. A first build needs access to the build dependency repositories; the installed app has no runtime internet permission.
+## What the app shows
+
+- **Chats:** protected local conversation history, outgoing status, message requests and a Unicode composer.
+- **Contacts:** public identity QR, verified key fingerprints and explicit contact management.
+- **Mesh:** only this phone's observed links, local relay status, queue count and anonymous discovery observations. Diagram positions are illustrative, not physical locations.
+- **Settings and About:** explicit mesh controls, relay preference, theme, local history action, developer information and dependency notices.
+- **Diagnostics:** separate synthetic BLE test tools; they are not the secure chat profile.
+
+The original M mark is shown above. App screenshots are being reviewed for privacy before publication; no private contact identifiers or real messages are included in the source repository.
+
+## Current evidence and limits
+
+The `0.4-6-prototype` baseline passed 109 host tests and an earlier two-phone direct encrypted request check. The Phase 5.1 source adds atomic unknown-sender admission, ignored-history removal, bounded inventory responses and arbitrary validated secure text. See [Phase 5.1 evidence](tests/evidence/phase-51-host.md) for the exact new test and device results. These checks do not prove three-device forwarding, locked-screen reliability, resistance to all hostile nearby traffic or production security.
+
+Anyone who has your public QR can send a bounded request from a new key. Nearby peers can observe routing metadata and link activity. Static recipient keys do **not** provide forward secrecy. Android and device power policies affect background behavior. Only consenting devices should participate, and you can stop your mesh session at any time.
+
+## Creator and feedback
+
+Created and developed by **Mukhtar** ([@mz-mukhtar](https://github.com/mz-mukhtar)). Built in Ethiopia.
+
+[Source repository](https://github.com/mz-mukhtar/bluetooth-mesh-chat) · [Releases](https://github.com/mz-mukhtar/bluetooth-mesh-chat/releases) · [Report a bug or give feedback](https://github.com/mz-mukhtar/bluetooth-mesh-chat/issues)
+
+## Build and project documentation
+
+Requires JDK 21, Android SDK Platform and Build Tools 35.0.0, and the Gradle wrapper. Build-time dependency downloads may be needed; the installed app has no runtime Internet permission.
 
 ```bash
 export ANDROID_HOME="$HOME/Android/Sdk"
@@ -47,24 +59,6 @@ export ANDROID_SDK_ROOT="$ANDROID_HOME"
 python3 scripts/check_repository.py
 ```
 
-The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. APKs, local keys, build outputs, and raw private evidence are excluded from Git. For workstation-specific setup, see [docs/LOCAL_SETUP.md](docs/LOCAL_SETUP.md). Installation and device testing require a separate, owner-authorized session on consenting phones.
+The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. `mesh-core/` contains the JVM framing and routing engine. `app/` contains Compose UI, BLE GATT, the foreground service, encryption and protected SQLite. Start with [architecture](docs/ARCHITECTURE.md), [wire protocol](docs/MESH_PROTOCOL.md), [security design](docs/SECURITY_DESIGN.md), [progress and gates](docs/PROGRESS.md), [test plan](docs/TEST_PLAN.md), and the [physical acceptance matrix](docs/PHYSICAL_ACCEPTANCE_1_5.md). Contributors should read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).
 
-## Code and documentation
-
-| Path | Purpose |
-|---|---|
-| [`mesh-core/`](mesh-core/) | Pure Kotlin/JVM framing, routing, limits, and testable protocol logic |
-| [`app/`](app/) | Compose UI, BLE GATT adapter, foreground service, cryptography, and protected SQLite storage |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Components and data flow |
-| [`docs/MESH_PROTOCOL.md`](docs/MESH_PROTOCOL.md) | Wire format and bounded forwarding rules |
-| [`docs/SECURITY_DESIGN.md`](docs/SECURITY_DESIGN.md) | Identity, encryption, receipts, threat model, and limitations |
-| [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md) | Test IDs and phase gates |
-| [`tests/evidence/`](tests/evidence/) | Recorded host and physical results, with deferred tests kept visible |
-
-Contributors should read [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) before changing code. The [project plan](docs/PROJECT_PLAN.md), [requirements](docs/REQUIREMENTS.md), and [decision register](docs/DECISIONS.md) govern scope and acceptance.
-
-## Security and limitations
-
-Contact fingerprints must be compared in person before pinning; changed keys require explicit re-verification. Static recipient keys do **not** provide forward secrecy, and nearby devices can observe some routing metadata. Android background behavior varies by device and power policy. Queueing does not guarantee delivery. The debug build must not be used for real personal communication until the physical and security gates are reviewed and accepted.
-
-License: not yet selected.
+**Project license:** not selected. Public source visibility does not grant an open-source license.

@@ -14,10 +14,13 @@ internal object MeshStorage {
     val last = MutableStateFlow<MeshView?>(null)
 
     private fun snapshot(vault: Vault, journal: SqlJournal): MeshView {
-        val history = conversationRows(journal.load().second, journal.history(120))
+        val rows = journal.load().second
+        val history = conversationRows(rows, journal.history(120))
         return MeshView(vault.endpoint.self, vault.localName, vault.endpoint.contacts, vault.names.toMap(),
             conversationItems(history, vault.endpoint.identity, System.currentTimeMillis()),
-            0, "Mesh stopped", emptyList())
+            0, "Mesh stopped", emptyList(), vault.endpoint.unsaved,
+            pending = rows.count { it.box == org.offlinemesh.core.Box.OUT && it.pending &&
+                it.envelope?.header?.kind == org.offlinemesh.core.Kind.TEXT })
     }
 
     private suspend fun <T> edit(context: Context, action: (MeshDatabase, Vault, SqlJournal) -> T): T =
@@ -46,6 +49,17 @@ internal object MeshStorage {
 
     suspend fun remove(context: Context, slot: Int, expected: Id) =
         edit(context) { db, vault, _ -> db.transaction { vault.remove(slot, expected) } }
+
+    suspend fun ignore(context: Context, sender: Id) =
+        edit(context) { _, vault, journal ->
+            val (watermark, rows) = journal.load()
+            val changed = rows.filter { it.history != null && it.envelope?.header?.origin == sender && it.box != org.offlinemesh.core.Box.OUT }
+                .map { it.copy(history = null) }
+            val archived = journal.history(256).filter { it.envelope?.header?.origin == sender && it.box != org.offlinemesh.core.Box.OUT }
+                .map { it.id }
+            journal.clearHistoryFor(watermark, changed, archived)
+            vault.ignore(sender)
+        }
 
     suspend fun clearHistory(context: Context) = edit(context) { _, _, journal ->
         val (watermark, rows) = journal.load()

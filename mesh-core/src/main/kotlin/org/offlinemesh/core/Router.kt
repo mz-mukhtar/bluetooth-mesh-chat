@@ -35,6 +35,18 @@ class Router(
         store.clearHistory(now, changed)
         changed.forEach { rows[it.id] = it }
     }
+    /** Hide an ignored sender's old plaintext without erasing replay markers or receipts. */
+    fun clearLocalHistoryFor(sender: Id) {
+        val store = journal as HistoryJournal
+        val changed = rows.values.filter {
+            it.history != null && it.envelope?.header?.origin == sender && it.box != Box.OUT
+        }.map { it.copy(history = null) }
+        val archived = store.history(256).filter {
+            it.envelope?.header?.origin == sender && it.box != Box.OUT
+        }.map { it.id }
+        store.clearHistoryFor(now, changed, archived)
+        changed.forEach { rows[it.id] = it }
+    }
     var clockReady = false
         private set
     private var now = 0L
@@ -42,6 +54,8 @@ class Router(
     private var watermark = 0L
     private val rates = linkedMapOf<Id, Bucket>()
     private val global = Bucket(20, 1000, 0)
+    private val controlRates = linkedMapOf<Id, Bucket>()
+    private val controlGlobal = Bucket(20, 1000, 0)
     private data class Flight(val id: Id, val until: Long, val offer: Boolean)
     private val flights = mutableMapOf<Id, Flight>()
 
@@ -55,8 +69,10 @@ class Router(
         }
     }
 
-    private fun commit(changes: List<Entry>, deletes: List<Id> = emptyList()) {
-        journal.apply(now, changes, deletes)
+    private fun commit(changes: List<Entry>, deletes: List<Id> = emptyList(), admission: Admission? = null) {
+        if (admission == null) journal.apply(now, changes, deletes)
+        else journal.applyWithAdmission(now, changes, deletes, admission)
+        admission?.committed()
         watermark = now
         deletes.forEach(rows::remove)
         changes.forEach { rows[it.id] = it }
@@ -110,17 +126,25 @@ class Router(
         return rate.take(now) && global.take(now)
     }
 
+    private fun allowControl(peer: Id): Boolean {
+        val rate = controlRates.getOrPut(peer) { Bucket(12, 1000, now) }
+        if (controlRates.size > 32) controlRates.remove(controlRates.keys.first())
+        return rate.take(now) && controlGlobal.take(now)
+    }
+
     /** Only call after the link's mesh greeting. Transport write callbacks never enter this method. */
     fun receive(peer: Id, frame: MeshFrame): MeshFrame? = when (frame) {
         is Hello -> null
         is Offer -> {
-            val known = rows[frame.id]
-            when {
-                !clockReady || !relay || frame.hops >= Limits.LINKS -> Reject(frame.id)
-                known == null -> Request(frame.id)
-                known.digest != frame.digest || known.box == Box.SEEN -> Reject(frame.id)
-                known.box == Box.RELAY && known.hops > frame.hops -> Request(frame.id)
-                else -> Commit(frame.id, frame.digest)
+            if (!allowControl(peer)) null else {
+                val known = rows[frame.id]
+                when {
+                    !clockReady || !relay || frame.hops >= Limits.LINKS -> Reject(frame.id)
+                    known == null -> Request(frame.id)
+                    known.digest != frame.digest || known.box == Box.SEEN -> Reject(frame.id)
+                    known.box == Box.RELAY && known.hops > frame.hops -> Request(frame.id)
+                    else -> Commit(frame.id, frame.digest)
+                }
             }
         }
         is Transfer -> {
@@ -144,7 +168,7 @@ class Router(
             val flight = flights[peer]
             val row = rows[frame.id]
             if (flight?.id == frame.id && flight.offer && row?.pending == true &&
-                (row.box != Box.OUT || endpoint.pinned(checkNotNull(row.envelope).header.destination))) {
+                (row.box != Box.OUT || reachable(checkNotNull(row.envelope).header))) {
                 flights[peer] = flight.copy(offer = false)
                 transfer(row)
             } else null
@@ -183,7 +207,8 @@ class Router(
                 if (runCatching { data.decodeToString(throwOnInvalidSequence = true) }.isFailure) return false
                 val receipt = originate(h.origin, Kind.RECEIPT, h.id.bytes() + value.digest.bytes(), Limits.LIFE, Limits.LINKS)
                 check(receipt.id != h.id)
-                commit(listOf(row.copy(history = Id(data)), receipt))
+                commit(listOf(row.copy(history = Id(data)), receipt),
+                    admission = endpoint.prepareAdmission(value))
             }
             Kind.RECEIPT -> {
                 if (data.size != 48) return false
@@ -198,6 +223,9 @@ class Router(
         return true
     }
 
+    private fun reachable(header: Header) =
+        if (header.kind == Kind.RECEIPT) endpoint.answerable(header.destination) else endpoint.pinned(header.destination)
+
     private fun transfer(row: Entry): Transfer {
         val value = checkNotNull(row.envelope)
         return Transfer(value, row.hops + 1, value.header.lifetime - (row.expires - now))
@@ -207,12 +235,15 @@ class Router(
         val previous = row.attempts[peer.node]
         // Reserve the final slot for a future direct encounter.
         if (previous == null && row.attempts.size >= (if (direct) Limits.PEERS else Limits.PEERS - 1)) return null
-        if (previous != null && (previous.accepted || previous.retryAt > now || previous.total >= 8)) return null
+        if (previous != null && (previous.accepted || previous.retryAt > now)) return null
+        // A spent budget ends relay offers. The destination itself is still tried, slowly, until expiry,
+        // because it may refuse a sender now and save them later.
+        if (previous != null && previous.total >= Limits.TRIES && !direct) return null
         val count = if (previous?.session == peer.session) previous.count else 0
         if (count >= 3) return null
         val total = previous?.total ?: 0
         val interval = minOf(300_000L, Limits.TIMEOUT + (Limits.TIMEOUT shl total))
-        return Attempt(peer.session, count + 1, total + 1, now + interval)
+        return Attempt(peer.session, count + 1, minOf(total + 1, Limits.TRIES), now + interval)
     }
 
     fun disconnected(peer: Id) { flights.remove(peer) }
@@ -225,7 +256,7 @@ class Router(
             for (row in rows.values) {
                 if (!row.pending || (!relay && row.box == Box.RELAY) || flights.values.any { it.id == row.id }) continue
                 val h = checkNotNull(row.envelope).header
-                if (row.box == Box.OUT && !endpoint.pinned(h.destination)) continue
+                if (row.box == Box.OUT && !reachable(h)) continue
                 val accepted = row.attempts[h.destination]
                 if (accepted?.accepted == true && accepted.retryAt > now) continue
                 val target = ready[h.destination]

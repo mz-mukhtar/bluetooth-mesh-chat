@@ -1,9 +1,9 @@
 # Progress and agent handoff
 
 Baseline date: 2026-12-31
-Active phase: combined 4 and 5 — software implementation complete, physical and owner gates pending.
+Active phase: Phase 5.1 controlled alpha polish — implementation and review in progress; Phase 1–5 physical and owner gates pending.
 
-Repository branch status: `main` contains the linear Phase 0–5 history and is the sole active development branch. The earlier phase checkpoints remain reachable by commit hash; consolidating branches did not change any acceptance result.
+Repository branch status: `main` contains the linear Phase 0–5 history. Phase 5.1 is being prepared from the uncommitted `message-requests` working tree before consolidation into `main`. Earlier phase checkpoints remain reachable by commit hash; branch consolidation does not change acceptance results.
 
 On 2027-01-01 the owner authorized both milestones from `08c114d` on a new local branch, `phase-2-3-mesh-security`. This exception to sequential gating defers all outstanding Phase 1 phone checks and acceptance. Physical work and ADB are outside this sprint. T01, C for T02/T03, T05, range loss for T06, all three T07 cases and notification Stop for T08 remain due. T04 passed on A/B with owner review pending. All three owner gates remain open.
 
@@ -14,11 +14,11 @@ Phase 1 baseline status: Phase 0 accepted. Phase 1 implementation, independent r
 | Phase | Implementation | Automated evidence | Physical evidence | Owner gate |
 |---|---|---|---|---|
 | 0 | Docs and research prepared | Repository consistency checker passed | Not applicable | Accepted 2026-12-31 |
-| 1 | Implemented and corrected after review | APK `0.2-lab`, 64 JVM tests, lint and manifest checks passed | `0.2-lab` [screen-on retest passed](../tests/evidence/phase-01-retest-0.2.md) on A/B; offline, locked and other tests not run | Pending |
+| 1 | Implemented and corrected after review | APK `0.2-lab`, 64 JVM tests, lint and manifest checks passed | `0.2-lab` [screen-on retest passed](../tests/evidence/phase-01-retest-0.2.md); `0.4-5-prototype` [two-device smoke](../tests/evidence/phase-45-two-device-smoke.md) passed direct and offline transfers on A/B; locked and other tests not run | Pending |
 | 2 | Router, journal, BLE extension (D27–28) | [78 host tests](../tests/evidence/phase-02-host.md) passed | Deferred | Pending |
-| 3 | Encrypted diagnostic mesh, QR pins and receipts (D29–30) | [98 integrated tests and independent source recheck](../tests/evidence/phase-03-host.md) passed | Deferred | Pending |
-| 4 | Software lifecycle checkpoint | [100 JVM tests, build and lint passed](../tests/evidence/phase-04-host.md) | NOT RUN, third device unavailable | Pending |
-| 5 | Messaging prototype and protected history; [independent findings corrected](../tests/evidence/phase-45-independent-review.md) | [104 integrated JVM tests, build, lint and clean-copy verification passed](../tests/evidence/phase-45-final.md) | NOT RUN, third device unavailable | Pending |
+| 3 | Encrypted diagnostic mesh, QR pins and receipts (D29–30) | [98 integrated tests and independent source recheck](../tests/evidence/phase-03-host.md) passed | Partial [two-device smoke](../tests/evidence/phase-45-two-device-smoke.md): one-way QR pin only, secure delivery inconclusive | Pending |
+| 4 | Software lifecycle checkpoint | [100 JVM tests, build and lint passed](../tests/evidence/phase-04-host.md) | Partial [two-device smoke](../tests/evidence/phase-45-two-device-smoke.md); background and recovery not run; third device unavailable | Pending |
+| 5 | Messaging prototype and protected history; [independent findings corrected](../tests/evidence/phase-45-independent-review.md) | [104 integrated JVM tests, build, lint and clean-copy verification passed](../tests/evidence/phase-45-final.md) | Partial [two-device smoke](../tests/evidence/phase-45-two-device-smoke.md); screens opened, defects U1–U6; third device unavailable | Pending |
 | 6 | Not started | Not run | Not run | Pending |
 | 7 | Not started | Not run | Not run | Pending |
 | 8 | Deferred | Not run | Not run | Pending |
@@ -38,6 +38,30 @@ Phase 1 baseline status: Phase 0 accepted. Phase 1 implementation, independent r
 - Delivered a Kotlin/Compose lab, a JVM transport port and fake tests, an Android BLE GATT adapter, a visible user-started service, and bounded local diagnostics and lock test controls. Decisions D17–D19 cover the toolchain, wire profile, and locked-test behavior.
 - Requirements exercised by this phase are R01, R02, R08, R13, R14 and R17. Host and physical evidence are tracked separately in [the Phase 1 run record](../tests/evidence/phase-01-host.md).
 - Run T01–T08 on the approved phones via the [Phase 1 phone procedure](FIELD_TEST_GUIDE.md#phase-1-phone-procedure). Exact device models/API levels, radio behavior, notification and port cleanup, and locked discovery are pending. Phase 2 requires separate owner approval.
+
+## Handoff — one-sided messaging and UI, 0.4-6-prototype
+
+- Date / agent / phase: 2027-01-01, Claude Code, owner-requested change to Phase 3 and 5 behavior (D35–D37).
+- Results: secure messaging root cause found (recipient never saved the sender; retry budget defect). Fixed build passed one-sided delivery, the 10-message hold and release, and UI checks on A and B. 109 JVM tests, lint 0 errors. See [the run](../tests/evidence/phase-45-two-device-smoke.md).
+- Git state: branch `message-requests`, uncommitted, not pushed.
+- Not run: independent review, airplane mode and relay on this build, Ignore, sender limit on devices, background, locked and notification Stop.
+- Next recommended action: owner tries the build, then independent review before commit or merge.
+- Gate state: no gate accepted.
+
+## Phase 5.1 owner-authorized controlled alpha, 2027-01-01
+
+- The owner authorized custom secure text, full UI polish, About/creator attribution, a data-preserving upgrade on the SM-S938B phone and SM-T733 tablet, and publication of a clearly experimental GitHub prerelease after review. No Phase 6 authorization is implied.
+- Independent [source review](../tests/evidence/message-requests-independent-review.md) of the uncommitted 0.4-6 message-request change found atomicity, unverified-link UI, Ignore and control-traffic issues. Phase 5.1 corrects those in source and adds targeted host tests. The reviewed baseline had 109 passing tests; the current source has [114 passing tests](../tests/evidence/phase-51-host.md), zero failures or skips.
+- Version `0.5.0-alpha` (code 6) uses the existing debug signer. The owner-authorized upgrades on the phone and tablet kept the same application installation and data. Both launch without an observed app crash. The earlier phone check confirmed that identity, contact and history remained. The [host and device record](../tests/evidence/phase-51-host.md) distinguishes these checks from acceptance. Direct customized text, relay, background, locked, battery and security acceptance remain separately tracked.
+
+## Handoff — two-device smoke of 0.4-5-prototype
+
+- Date / agent / phase: 2027-01-01, Claude Code, independent physical test of the integrated build.
+- Results: install, launch and direct transport passed on A and B, including offline with each device as central. Secure messaging is inconclusive: nothing reached Delivered, and the phone's app data was cleared mid-run. UI defects U1–U6 recorded. See [the run](../tests/evidence/phase-45-two-device-smoke.md).
+- Not run: mutual QR verification, queued delivery, persistence, background, locked reception, notification Stop.
+- Git state: evidence and these records uncommitted; no source change; nothing pushed.
+- Next recommended action: restore the tablet's radios, repeat mutual verification and one secure fixture each way, then decide on the UI defects.
+- Gate state: no gate accepted.
 
 ## T07 status
 

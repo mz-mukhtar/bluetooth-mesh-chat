@@ -11,6 +11,7 @@ object Limits {
     const val ROWS = 256
     const val SEEN = 4096
     const val PEERS = 16
+    const val TRIES = 8
     const val TIMEOUT = 30_000L
     const val TEXT = 1024
 }
@@ -93,8 +94,18 @@ interface Endpoint {
     val identity: Id
     val profile: Profile
     fun pinned(destination: Id): Boolean
+    /** Receipts may also go to a sender whose message was accepted before they were saved. */
+    fun answerable(destination: Id): Boolean = pinned(destination)
+    /** Stage admission metadata without changing durable or in-memory state. */
+    fun prepareAdmission(envelope: Envelope): Admission? = null
     fun seal(header: Header, payload: ByteArray): Envelope
     fun open(envelope: Envelope): ByteArray?
+}
+
+/** Persist in the inbox transaction, then publish to endpoint memory after commit. */
+interface Admission {
+    fun persist()
+    fun committed()
 }
 
 sealed interface MeshFrame {

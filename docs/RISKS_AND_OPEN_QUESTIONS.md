@@ -79,3 +79,17 @@ under T03–T08 before owner gate review.
 - K27 • Keystore wrapping and backup exclusions require Android confirmation, including invalidated keys, credential storage after unlock and vendor device transfers. The QR identity is public but linkable. Contacts must compare the complete fingerprint and re-verify after key loss. Existing remote copies can reach old recipients until expiry.
 - K28 • Handshake and actor timing, on-device CameraX analysis, SQLite full-disk failure, rolling foreground-service restarts and notification Stop need physical validation. New sends are paced at five seconds per peer. Direct receipt latency and relay throughput remain unmeasured. Completed records still occupy bounded history capacity until expiry.
 - K29 • Debuggable APK, static recipient compromise, metadata exposure, device clock manipulation and unverified routing hints preclude sensitive conversations. T25 source review leaves dependency monitoring, Gradle lock/verification (L7), physical inspection and owner security acceptance open.
+
+## Open after 0.4-6 (2027-01-01)
+
+- Unsaved senders allow unsolicited messages and slot filling by anyone with the recipient's public QR. There is no block list. Owner decision needed before private use.
+- The D35 and D36 changes have had no independent security or code review.
+- A held or undeliverable message now retries every 5 minutes for up to 24 hours while connected. Battery effect is not measured.
+- Relayed delivery of the larger plaintext has host coverage only; it needs device C.
+
+## Phase 5.1 alpha residual risks
+
+- Public alpha testing is explicitly limited to consenting friends and non-sensitive content. The artifact uses the existing debug signing key and is debuggable; a maintained non-debug signing workflow is unresolved. No project license has been selected.
+- Unverified HELLO IDs can misdirect or stall routing while a hostile local link is present. They are no longer shown as verified contacts. Link authentication and secure capability negotiation require a future reviewed protocol change; mixed older builds may repeatedly reject the new text form until expiry.
+- Anyone with a recipient's public QR can create sender keys and fill the bounded eight request slots. Ignore hides old history but does not block future attempts; changing identity can evade per-sender limits. Control and transfer budgets bound honest-node work, but nearby hostile traffic and battery impact require measurement.
+- Phone UI and direct delivery evidence must not be generalized to multi-hop, locked-screen, Doze, large-font accessibility or diverse OEM reliability. All earlier acceptance gates remain pending.

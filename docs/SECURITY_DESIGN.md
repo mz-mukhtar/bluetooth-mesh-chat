@@ -45,7 +45,7 @@ Non-goals / explicit limits: anonymity or metadata confidentiality, traffic anal
 
 - Write concrete envelope format and canonical test vectors; cross-instance interoperability; verify library support and dependency graph. Verify context/header binding and signing input uniqueness with negative tests.
 - QR contacts offline; wrong key and changed key fail closed; encrypted text sent A→B→C; on B inspect stored data and redacted logs to ensure plaintext/key absent; no ability to decrypt with B's key.
-- Reject bad signature, tampered headers or ciphertext, replay, unknown sender, forged receipt, oversized frames and inconsistent encoding; atomic inbox/receipt across restart.
+- Reject bad signature, tampered headers or ciphertext, replay, unknown sender outside the D35 rules, forged receipt, oversized frames and inconsistent encoding; atomic inbox/receipt across restart.
 - Check persistent key wrapping and backup rules, local at-rest storage, lock/unlock behavior, identity after reinstall; don't clear actual device unless authorized.
 - Independent second-agent review plus owner gate; report remaining limitations. No claim this is suitable for sensitive real users without further security audit.
 
@@ -65,7 +65,7 @@ The secure session accepts only HELLO mode 2. The service exposes a fixed 12-byt
 
 ### Authenticated data
 
-Use the exact header H from [the mesh profile](MESH_PROTOCOL.md#implemented-mesh-profile-v1-d27). HPKE plaintext is the kind byte followed by valid UTF-8 (1–1024 bytes) or a 48-byte receipt. Context is ASCII `OfflineMesh/HPKE/v1` || H. Sign ASCII `OfflineMesh/Signature/v1` || u16be(100) || H || u16be(ciphertext length) || ciphertext. No terminators. Verify with the pinned origin key before decryption. Verify the inner kind, schema, and for receipts the reversed endpoints, undelivered live text ID and digest. Commit the delivered flag and receipt replay marker together. All randomness for keys, HPKE and message IDs comes from Tink or SecureRandom.
+Use the exact header H from [the mesh profile](MESH_PROTOCOL.md#implemented-mesh-profile-v1-d27). HPKE plaintext is the kind byte followed by a 48-byte receipt, or for a text the kind byte with its high bit set, the sender's 69-byte descriptor, then valid UTF-8 (1–1024 bytes). A text without the high bit is accepted only from a saved contact. Context is ASCII `OfflineMesh/HPKE/v1` || H. Sign ASCII `OfflineMesh/Signature/v1` || u16be(100) || H || u16be(ciphertext length) || ciphertext. No terminators. Verify with the pinned origin key before decryption. For an unsaved sender (D35), decrypt first, require SHA-256 of the carried descriptor to equal the header origin, then verify the signature with that key before accepting anything. Receipts are accepted only from saved contacts. Verify the inner kind, schema, and for receipts the reversed endpoints, undelivered live text ID and digest. Commit the delivered flag and receipt replay marker together. All randomness for keys, HPKE and message IDs comes from Tink or SecureRandom.
 
 Reference vector in SecurityTest uses ID bytes 00…0f, origin 11 repeated 32 times, destination 22 repeated 32 times (hex), creation 1000 ms, lifetime 86400000, budget 6, secure text. For signing-input encoding only use stand-in ciphertext 010203. SHA-256 digests are:
 
@@ -75,11 +75,19 @@ Reference vector in SecurityTest uses ID bytes 00…0f, origin 11 repeated 32 ti
 | Context | `b8b45018ad5056de7cabd1e35c18a550dfef147741944de39809f73be8ee36fe` |
 | Signing input | `1309832007b37983630f627b11262bba09efb16f6e9a112b91f4c74f68496b58` |
 
+### Unsaved senders (D35)
+
+A valid signature from an unsaved sender proves that the holder of one key wrote the text. It does not show who that is. Anyone who has a recipient's public QR can create identities and write to them. Limits: 8 unsaved senders, 10 messages each, stored encrypted with the other records. Ignoring a sender frees the slot and hides the messages; it does not block the sender. Removing a saved contact, or replacing its key, no longer stops texts from the old key: they arrive labeled as not in contacts. No block list exists.
+
 ### Storage and limits
 
 Tink AndroidKeystoreKmsClient supplies an Android Keystore wrapping AEAD. TinkProtoKeysetFormat encrypts each keyset with purpose-specific associated data. A separate Tink AES256_GCM keyset encrypts pin records, history, replay/queue records and clock with record-specific associated data. SQLite indexes expose random message IDs, record sizes, presence and ordering. The database lives in credential-protected noBackupFilesDir. Backup is disabled and extraction rules exclude app data. A missing or unreadable initialized keyset halts the mesh. No authentication prompt is required after first unlock. Software key material and endpoint contents exist in process memory while in use. Hardware backing, OEM transfer behavior, screen lock and invalidation require device verification. [Android Keystore](https://developer.android.com/privacy-and-security/keystore), [backup controls](https://developer.android.com/identity/data/autobackup), [Tink key management](https://developers.google.com/tink/key-management-overview).
 
-History here is bounded to active test entries. Relays retain encrypted bodies only. Signatures expose transferable evidence of origin, headers expose metadata and static recipient keys provide **no forward secrecy**. Later compromise may expose previously captured traffic. No sensitive personal use or release is authorized.
+History is bounded in protected local storage. Relays retain encrypted bodies only. Signatures expose transferable evidence of origin, headers expose metadata and static recipient keys provide **no forward secrecy**. Later compromise may expose previously captured traffic. The owner authorized a controlled, non-sensitive experimental alpha and debug APK prerelease. This is not security acceptance or permission to claim production readiness.
+
+### Phase 5.1 reviewed changes
+
+The secure chat path accepts nonblank, well-formed UTF-8 up to 1024 bytes and does not trim or log plaintext. It still uses Tink HPKE and Ed25519; insecure lab frames remain in a distinct profile. Durable encrypted enqueue must succeed before UI clears the draft. Unknown-sender admission stages the request counter; `SqlJournal` atomically writes that counter with the inbox and authenticated receipt. A failed transaction leaves neither durable nor in-memory admission. Ignore removes that sender's archived plaintext while keeping the message replay ledger. It is not a block action. Inbound Offer replies have a bounded control budget. Mesh HELLO is not signed; the live UI treats its node ID and relay flag as unverified claims and never equates them to a pinned contact. A malicious nearby peer can still misdirect or stall routing; confidentiality and recipient receipt checks remain independent of that claim. Compatible secure builds are required because older builds reject introduced text. The public test artifact is debug-signed and debuggable, with static recipient keys and pending physical security checks; testers must avoid sensitive conversations.
 
 ### Dependency review • 2027-01-01
 

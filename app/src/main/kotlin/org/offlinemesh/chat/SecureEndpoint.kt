@@ -39,7 +39,7 @@ private fun publicHandle(key: Key) = KeysetHandle.newBuilder()
 internal fun Id.fingerprint() = bytes().joinToString("") { "%02x".format(it) }.chunked(8).joinToString(" ")
 
 internal class Contact private constructor(encryption: ByteArray, signing: ByteArray) {
-    private val descriptor = byteArrayOf(1, 1, 32) + encryption + byteArrayOf(1, 32) + signing
+    val descriptor = byteArrayOf(1, 1, 32) + encryption + byteArrayOf(1, 32) + signing
     val id = Id.digest(descriptor)
     val qr = "OM1." + Base64.getUrlEncoder().withoutPadding().encodeToString(descriptor + id.bytes())
     val encrypt: HybridEncrypt
@@ -56,6 +56,16 @@ internal class Contact private constructor(encryption: ByteArray, signing: ByteA
     }
 
     companion object {
+        const val DESCRIPTOR = 69
+
+        /** The public identity a sender puts inside the encrypted body of each text. */
+        fun fromDescriptor(bytes: ByteArray): Contact {
+            require(bytes.size == DESCRIPTOR)
+            val result = Contact(bytes.copyOfRange(3, 35), bytes.copyOfRange(37, 69))
+            require(result.descriptor.contentEquals(bytes))
+            return result
+        }
+
         fun parse(text: String): Contact {
             require(text.length == 139 && text.startsWith("OM1."))
             val bytes = Base64.getUrlDecoder().decode(text.substring(4))
@@ -74,6 +84,11 @@ internal class Contact private constructor(encryption: ByteArray, signing: ByteA
     }
 }
 
+/** Someone who wrote to this identity but is not a saved contact. The name behind the key is unproven. */
+internal data class Unsaved(val contact: Contact, val count: Int)
+
+private const val INTRODUCED = 0x80
+
 internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) : Endpoint {
     val self = Contact.local(decryption, signing)
     override val identity = self.id
@@ -82,6 +97,21 @@ internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) :
     private val sign = signing.primitive<PublicKeySign>()
     private val pins = mutableMapOf<Int, Contact>()
     val contacts get() = pins.toMap()
+    private val requests = arrayOfNulls<Unsaved>(SENDERS)
+    val unsaved get() = requests.filterNotNull()
+    var saveUnsaved: (Int, Unsaved?) -> Unit = { _, _ -> }
+    private var opening: Contact? = null
+
+    private fun slotOf(id: Id) = requests.indexOfFirst { it?.contact?.id == id }
+
+    fun restore(index: Int, value: Unsaved) { requests[index] = value }
+
+    fun forget(id: Id) {
+        val index = slotOf(id)
+        if (index < 0) return
+        saveUnsaved(index, null)
+        requests[index] = null
+    }
 
     fun pin(slot: Int, candidate: Contact, replacing: Id?, persist: () -> Unit) {
         require(slot in 1..4 && candidate.id != identity)
@@ -89,6 +119,7 @@ internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) :
         require(pins.none { it.key != slot && it.value.id == candidate.id })
         persist()
         pins[slot] = candidate
+        forget(candidate.id)
     }
 
     fun remove(slot: Int, expected: Id, persist: () -> Unit) {
@@ -99,27 +130,76 @@ internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) :
 
     override fun pinned(destination: Id) = pins.values.any { it.id == destination }
 
+    override fun answerable(destination: Id) = pinned(destination) || slotOf(destination) >= 0
+
     override fun seal(header: Header, payload: ByteArray): Envelope {
         require(header.profile == profile && header.origin == identity)
-        val recipient = pins.values.single { it.id == header.destination }
+        // Texts go to saved contacts only. A receipt may also answer an unsaved sender.
+        val recipient = pins.values.singleOrNull { it.id == header.destination }
+            ?: checkNotNull(
+                if (header.kind != Kind.RECEIPT) null
+                else requests.getOrNull(slotOf(header.destination))?.contact
+                    ?: opening?.takeIf { it.id == header.destination },
+            )
         require(if (header.kind == Kind.TEXT) payload.size in 1..Limits.TEXT else payload.size == 48)
-        val plain = byteArrayOf(header.kind.ordinal.toByte()) + payload
+        val plain = if (header.kind == Kind.TEXT) {
+            byteArrayOf((INTRODUCED or header.kind.ordinal).toByte()) + self.descriptor + payload
+        } else {
+            byteArrayOf(header.kind.ordinal.toByte()) + payload
+        }
         val encrypted = recipient.encrypt.encrypt(plain, Suite.context(header))
         return Envelope(header, Id(encrypted), Id(sign.sign(Suite.signed(header, encrypted))))
     }
 
     override fun open(envelope: Envelope): ByteArray? {
+        opening = null
         val h = envelope.header
         if (h.profile != profile || h.destination != identity) return null
-        val sender = pins.values.singleOrNull { it.id == h.origin } ?: return null
+        val saved = pins.values.singleOrNull { it.id == h.origin }
         return runCatching {
             val body = envelope.body.bytes()
-            sender.verify.verify(envelope.signature.bytes(), Suite.signed(h, body))
+            fun verify(sender: Contact) =
+                sender.verify.verify(envelope.signature.bytes(), Suite.signed(h, body))
+            // A saved key is checked before decryption. An unsaved key is only known after it.
+            if (saved != null) verify(saved) else require(h.kind == Kind.TEXT)
             val plain = decrypt.decrypt(body, Suite.context(h))
-            require(plain.isNotEmpty() && plain[0].toInt() == h.kind.ordinal)
-            require(if (h.kind == Kind.TEXT) plain.size in 2..1025 else plain.size == 49)
-            plain.copyOfRange(1, plain.size)
+            require(plain.isNotEmpty())
+            val first = plain[0].toInt() and 0xff
+            require(first and INTRODUCED.inv() == h.kind.ordinal)
+            var start = 1
+            if (first and INTRODUCED != 0) {
+                require(h.kind == Kind.TEXT && plain.size > 1 + Contact.DESCRIPTOR)
+                val sender = Contact.fromDescriptor(plain.copyOfRange(1, 1 + Contact.DESCRIPTOR))
+                require(sender.id == h.origin)
+                start += Contact.DESCRIPTOR
+                if (saved == null) {
+                    verify(sender)
+                    val known = requests.getOrNull(slotOf(sender.id))
+                    require(if (known != null) known.count < MESSAGES else requests.any { it == null })
+                    opening = sender
+                }
+            } else {
+                require(saved != null)
+            }
+            val size = plain.size - start
+            require(if (h.kind == Kind.TEXT) size in 1..Limits.TEXT else size == 48)
+            plain.copyOfRange(start, plain.size)
         }.getOrNull()
+    }
+
+    override fun prepareAdmission(envelope: Envelope): Admission? {
+        val sender = opening?.takeIf { it.id == envelope.header.origin } ?: return null
+        val index = slotOf(sender.id).takeIf { it >= 0 } ?: requests.indexOfFirst { it == null }
+        val next = Unsaved(sender, (requests[index]?.count ?: 0) + 1)
+        return object : Admission {
+            override fun persist() = saveUnsaved(index, next)
+            override fun committed() { requests[index] = next }
+        }
+    }
+
+    companion object {
+        const val MESSAGES = 10
+        const val SENDERS = 8
     }
 }
 
@@ -166,6 +246,18 @@ internal class Vault(
                 if (alias.isNotEmpty()) names[slot] = alias
             }
         }
+        for (index in 0 until SecureEndpoint.SENDERS) {
+            val name = "unsaved$index"
+            val data = protection.recover(name, read(name) ?: continue)
+            if (data.isEmpty()) continue
+            val sender = Contact.fromDescriptor(data.copyOfRange(1, data.size))
+            if (!endpoint.pinned(sender.id)) endpoint.restore(index, Unsaved(sender, data[0].toInt()))
+        }
+        endpoint.saveUnsaved = { index, value ->
+            val name = "unsaved$index"
+            val data = value?.let { byteArrayOf(it.count.toByte()) + it.contact.descriptor } ?: byteArrayOf()
+            write(name, protection.protect(name, data))
+        }
     }
 
     fun pin(slot: Int, candidate: Contact, replacing: Id?) {
@@ -178,6 +270,8 @@ internal class Vault(
         }
         if (replacing != null && replacing != candidate.id) names.remove(slot)
     }
+
+    fun ignore(sender: Id) = endpoint.forget(sender)
 
     fun rename(slot: Int, alias: String) {
         require(endpoint.contacts[slot] != null && alias.length in 1..40 && alias.none { it.isISOControl() })

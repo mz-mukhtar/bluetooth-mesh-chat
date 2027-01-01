@@ -80,7 +80,13 @@ internal class SqlJournal(private val db: MeshDatabase, private val protection: 
         return (clock ?: 0L) to records
     }
 
-    override fun apply(now: Long, changes: List<Entry>, deletes: List<Id>) = db.transaction { sql ->
+    override fun apply(now: Long, changes: List<Entry>, deletes: List<Id>) =
+        applyChanges(now, changes, deletes, null)
+
+    override fun applyWithAdmission(now: Long, changes: List<Entry>, deletes: List<Id>, admission: Admission) =
+        applyChanges(now, changes, deletes, admission)
+
+    private fun applyChanges(now: Long, changes: List<Entry>, deletes: List<Id>, admission: Admission?) = db.transaction { sql ->
         deletes.forEach { sql.delete("journal", "id=?", arrayOf(key(it))) }
         for (entry in changes) {
             val name = key(entry.id)
@@ -95,6 +101,7 @@ internal class SqlJournal(private val db: MeshDatabase, private val protection: 
             }
         }
         sql.execSQL("DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY created DESC LIMIT 256)")
+        admission?.persist()
         db.put("clock", protection.protect("clock", now.toString().encodeToByteArray()))
     }
 
@@ -118,6 +125,15 @@ internal class SqlJournal(private val db: MeshDatabase, private val protection: 
             sql.execSQL("INSERT OR REPLACE INTO journal VALUES (?,?)", arrayOf(name, protection.protect(name, entry.encode())))
         }
         sql.delete("history", null, null)
+        db.put("clock", protection.protect("clock", now.toString().encodeToByteArray()))
+    }
+
+    override fun clearHistoryFor(now: Long, changes: List<Entry>, archived: List<Id>) = db.transaction { sql ->
+        for (entry in changes) {
+            val name = key(entry.id)
+            sql.execSQL("INSERT OR REPLACE INTO journal VALUES (?,?)", arrayOf(name, protection.protect(name, entry.encode())))
+        }
+        archived.forEach { sql.delete("history", "id=?", arrayOf(key(it))) }
         db.put("clock", protection.protect("clock", now.toString().encodeToByteArray()))
     }
 }

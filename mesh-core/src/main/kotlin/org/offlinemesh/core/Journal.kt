@@ -107,9 +107,13 @@ data class Entry(
 interface Journal {
     fun load(): Pair<Long, List<Entry>>
     fun apply(now: Long, changes: List<Entry>, deletes: List<Id>)
+    fun applyWithAdmission(now: Long, changes: List<Entry>, deletes: List<Id>, admission: Admission) {
+        error("Journal cannot atomically persist an endpoint admission")
+    }
 }
 
 interface HistoryJournal : Journal {
     fun history(limit: Int): List<Entry>
     fun clearHistory(now: Long, changes: List<Entry>)
+    fun clearHistoryFor(now: Long, changes: List<Entry>, archived: List<Id>)
 }

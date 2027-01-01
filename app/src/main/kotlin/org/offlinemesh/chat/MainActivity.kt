@@ -12,11 +12,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -30,15 +30,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import org.offlinemesh.core.FixtureKind
@@ -62,10 +59,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val state by LabConsole.state.collectAsState()
-            MaterialTheme(
-                colorScheme = if (isSystemInDarkTheme()) darkColorScheme(primary = Color(0xFF87D6C5))
-                else lightColorScheme(primary = Color(0xFF12685B)),
-            ) {
+            run {
                 MessengerScreen(state, access, storageError, ::enableLab,
                     { command(LabService.STOP) }, ::requestAccess, ::openSettings) {
                     LabScreen(state, access, ::enableLab, { command(LabService.STOP) },
@@ -147,7 +141,8 @@ private fun LabScreen(
     arm: (PeerHandle?, LockMode) -> Unit,
     cancel: () -> Unit,
 ) {
-    Scaffold { insets ->
+    // The messenger scaffold around this screen already handles the system bars.
+    Scaffold(contentWindowInsets = WindowInsets(0)) { insets ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(insets),
             contentPadding = PaddingValues(20.dp),

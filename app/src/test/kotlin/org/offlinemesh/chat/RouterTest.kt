@@ -19,6 +19,11 @@ internal class Disk : Journal {
         deletes.forEach(bytes::remove)
         changes.forEach { bytes[it.id] = it.encode() }
     }
+    override fun applyWithAdmission(now: Long, changes: List<Entry>, deletes: List<Id>, admission: Admission) {
+        check(!fail)
+        admission.persist()
+        apply(now, changes, deletes)
+    }
 }
 
 internal class LabNode(number: Int) : Endpoint {
@@ -74,6 +79,18 @@ internal class Network(val nodes: List<Endpoint> = List(5, ::LabNode)) {
 }
 
 class RouterTest {
+    @Test fun inboundOffersHaveBoundedControlBudget() {
+        val net = Network()
+        val router = net.routers[1]
+        val peer = net.node(0)
+        val digest = Id(ByteArray(32) { 7 })
+        repeat(12) { i ->
+            assertTrue(router.receive(peer, Offer(Id(ByteArray(16) { i.toByte() }), digest, 1)) is Request)
+        }
+        assertNull(router.receive(peer, Offer(Id(ByteArray(16) { 20 }), digest, 1)))
+        net.advance(1000)
+        assertTrue(router.receive(peer, Offer(Id(ByteArray(16) { 21 }), digest, 1)) is Request)
+    }
     private val net = Network()
     private val a = net.routers[0]
     private val b = net.routers[1]
@@ -229,7 +246,23 @@ class RouterTest {
             sender.tick(net.wall, net.wall)
             if (i % 3 == 2) assertNull(sender.next(listOf(peer)))
         }
-        assertNull(sender.next(listOf(net.neighbor(2))))
+        // The budget is spent, yet the destination is still tried slowly: it may save the sender later.
+        val later = net.neighbor(2).copy(session = UUID(0, 9))
+        assertNotNull(sender.next(listOf(later)))
+        assertEquals(8, sender.entries.single().attempts.values.single().total)
+        sender = net.restart(0)
+        assertNull(sender.next(listOf(later.copy(session = UUID(0, 10)))))
+    }
+
+    @Test fun relayOffersStopWhenTheBudgetIsSpent() {
+        net.send()
+        var offers = 0
+        repeat(20) { i ->
+            if (a.next(listOf(Neighbor(net.node(1), UUID(5, i.toLong()), true))) != null) offers++
+            a.disconnected(net.node(1))
+            net.advance(331_000)
+        }
+        assertEquals(8, offers)
     }
 
     @Test fun saturatedRelayAndReplayLedgerRejectWithoutEviction() {

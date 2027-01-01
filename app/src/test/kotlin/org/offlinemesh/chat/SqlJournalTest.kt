@@ -14,6 +14,67 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], manifest = Config.NONE)
 class SqlJournalTest {
+    @Test fun ignoringUnknownSenderErasesVisibleHistoryButKeepsReplayLedger() {
+        val context = RuntimeEnvironment.getApplication()
+        val master = KeysetHandle.generateNew(Suite.storage, RegistryConfiguration.get()).primitive<Aead>()
+        val sender = SecureEndpoint(
+            KeysetHandle.generateNew(Suite.hpke, RegistryConfiguration.get()),
+            KeysetHandle.generateNew(Suite.signing, RegistryConfiguration.get()),
+        )
+        MeshDatabase(context, "test-ignore-history.db").use { db ->
+            val vault = Vault(master, true, db::get, db::put)
+            sender.pin(1, vault.endpoint.self, null) {}
+            val journal = SqlJournal(db, vault.protection)
+            val router = Router(vault.endpoint, journal, false)
+            router.tick(1000, 0)
+            fun frame(number: Int) = MeshFrame.Transfer(sender.seal(Header(Profile.SECURE, Kind.TEXT,
+                Id(ByteArray(16) { number.toByte() }), sender.identity, vault.endpoint.identity, 1000L + number),
+                "message $number".encodeToByteArray()), 1, 0)
+            val old = frame(1)
+            assertTrue(router.receive(sender.identity, old) is MeshFrame.Commit)
+            assertEquals(1, journal.history(256).size)
+            router.clearLocalHistoryFor(sender.identity)
+            vault.ignore(sender.identity)
+            assertTrue(journal.history(256).isEmpty())
+            assertTrue(router.receive(sender.identity, old) is MeshFrame.Commit)
+            assertTrue(journal.history(256).isEmpty())
+            assertTrue(router.receive(sender.identity, frame(2)) is MeshFrame.Commit)
+            assertEquals(1, journal.history(256).size)
+            assertEquals(1, vault.endpoint.unsaved.single().count)
+        }
+    }
+
+    @Test fun unknownSenderCounterRollsBackWithInboxAndReceipt() {
+        val context = RuntimeEnvironment.getApplication()
+        val master = KeysetHandle.generateNew(Suite.storage, RegistryConfiguration.get()).primitive<Aead>()
+        val sender = SecureEndpoint(
+            KeysetHandle.generateNew(Suite.hpke, RegistryConfiguration.get()),
+            KeysetHandle.generateNew(Suite.signing, RegistryConfiguration.get()),
+        )
+        MeshDatabase(context, "test-atomic-request.db").use { db ->
+            val vault = Vault(master, true, db::get, db::put)
+            sender.pin(1, vault.endpoint.self, null) {}
+            val header = Header(Profile.SECURE, Kind.TEXT, Id(ByteArray(16) { 91 }),
+                sender.identity, vault.endpoint.identity, 1000)
+            val frame = MeshFrame.Transfer(sender.seal(header, "hello".encodeToByteArray()), 1, 0)
+            val router = Router(vault.endpoint, SqlJournal(db, vault.protection), false)
+            router.tick(1000, 0)
+            db.writableDatabase.execSQL("CREATE TRIGGER fail_clock BEFORE INSERT ON settings " +
+                "WHEN NEW.name = 'clock' BEGIN SELECT RAISE(ABORT, 'test'); END")
+            assertThrows(android.database.sqlite.SQLiteException::class.java) {
+                router.receive(sender.identity, frame)
+            }
+            assertTrue(router.entries.isEmpty())
+            assertTrue(vault.endpoint.unsaved.isEmpty())
+            db.writableDatabase.execSQL("DROP TRIGGER fail_clock")
+            val reopened = Vault(master, false, db::get, db::put)
+            assertTrue(reopened.endpoint.unsaved.isEmpty())
+            assertTrue(SqlJournal(db, reopened.protection).load().second.isEmpty())
+            assertTrue(router.receive(sender.identity, frame) is MeshFrame.Commit)
+            assertEquals(1, vault.endpoint.unsaved.single().count)
+        }
+    }
+
     @Test fun offlineContactEditsRetainIdentityAndPinsWithoutRadioSession() {
         val context = RuntimeEnvironment.getApplication()
         val master = KeysetHandle.generateNew(Suite.storage, RegistryConfiguration.get()).primitive<Aead>()

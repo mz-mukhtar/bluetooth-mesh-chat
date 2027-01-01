@@ -23,7 +23,12 @@ internal data class MeshView(
     val neighbors: Int,
     val summary: String,
     val recent: List<String>,
+    val unsaved: List<Unsaved> = emptyList(),
+    val links: List<MeshLink> = emptyList(),
+    val pending: Int = 0,
 )
+
+internal data class MeshLink(val node: Id, val relay: Boolean)
 
 internal data class ConversationItem(
     val id: Id,
@@ -33,33 +38,54 @@ internal data class ConversationItem(
     val outgoing: Boolean,
     val state: String,
     val restingState: String,
+    /** Why an outgoing text has not been delivered yet, using only what this device knows. */
+    val note: String? = null,
 )
 
 internal fun messageState(row: Entry, now: Long, active: Set<Id> = emptySet()): String = when {
     row.delivered -> "Delivered"
     row.box == Box.SEEN || now >= row.expires -> "Expired"
-    row.box == Box.OUT && row.attempts.size == Limits.PEERS && row.attempts.values.all { it.total >= 8 } -> "Failed"
     row.id in active -> "Sending"
     row.attempts.values.any { it.accepted } -> "Forwarded"
     else -> "Queued"
 }
 
+internal const val STOPPED_NOTE = "Mesh stopped · sends after you start it"
+
+/** [connected] is null while the mesh is stopped. */
+internal fun waitingNote(row: Entry, state: String, connected: Set<Id>?): String? {
+    val destination = row.envelope?.header?.destination ?: return null
+    return when {
+        state == "Delivered" || state == "Expired" || state == "Failed" || state == "Sending" -> null
+        connected == null -> STOPPED_NOTE
+        state == "Forwarded" -> "Awaiting verified delivery receipt"
+        destination !in connected -> "Waiting for recipient connection"
+        row.attempts[destination] != null -> "No recipient acceptance yet · retry when eligible"
+        else -> null
+    }
+}
+
 internal fun conversationItems(rows: List<Entry>, self: Id, now: Long,
-    active: Set<Id> = emptySet()): List<ConversationItem> =
+    active: Set<Id> = emptySet(), connected: Set<Id>? = null): List<ConversationItem> =
     rows.asSequence().filter { it.box == Box.IN || it.box == Box.OUT || it.box == Box.SEEN }
         .filter { it.history != null && it.envelope?.header?.kind == Kind.TEXT }
         .map { row ->
             val header = checkNotNull(row.envelope).header
             val outgoing = header.origin == self
+            val state = if (outgoing) messageState(row, now, active) else "Received"
             ConversationItem(row.id, if (outgoing) header.destination else header.origin,
                 checkNotNull(row.history).bytes().decodeToString(), header.created, outgoing,
-                if (outgoing) messageState(row, now, active) else "Received",
-                if (outgoing) messageState(row, now) else "Received")
+                state,
+                if (outgoing) messageState(row, now) else "Received",
+                if (outgoing) waitingNote(row, state, connected) else null)
         }.distinctBy { it.id }.sortedByDescending { it.created }.take(120).toList()
 
 internal fun stoppedView(view: MeshView): MeshView = view.copy(
-    messages = view.messages.map { item -> item.copy(state = item.restingState) },
-    neighbors = 0, summary = "Mesh stopped", recent = emptyList(),
+    messages = view.messages.map { item ->
+        item.copy(state = item.restingState,
+            note = if (item.outgoing && item.restingState in listOf("Queued", "Forwarded")) STOPPED_NOTE else null)
+    },
+    neighbors = 0, summary = "Mesh stopped", recent = emptyList(), links = emptyList(),
 )
 
 internal fun conversationRows(live: List<Entry>, archived: List<Entry>): List<Entry> {
@@ -74,7 +100,18 @@ private fun Id.tag() = Id.digest(bytes()).fingerprint().take(8)
 
 internal object DevelopmentMessagePolicy {
     const val fixture = "fixture-0001"
-    fun permits(text: String) = text == fixture
+    data class Draft(val bytes: ByteArray?, val error: String?) {
+        val valid get() = bytes != null
+        val size get() = bytes?.size ?: 0
+    }
+
+    fun validate(text: String): Draft {
+        if (text.isBlank()) return Draft(null, "Write a message first")
+        val bytes = runCatching { text.encodeToByteArray(throwOnInvalidSequence = true) }
+            .getOrElse { return Draft(null, "Message contains invalid Unicode") }
+        if (bytes.size > Limits.TEXT) return Draft(null, "Message exceeds ${Limits.TEXT} UTF-8 bytes")
+        return Draft(bytes, null)
+    }
 }
 
 internal fun openVault(db: MeshDatabase): Vault {
@@ -159,8 +196,10 @@ internal class MeshSession(
         view.value = null
     }
 
-    private fun submit(task: suspend MeshSession.() -> Unit) {
-        if (!queue.trySend(task).isSuccess && job.isActive) fatal("Mesh busy · restart to resume")
+    private fun submit(task: suspend MeshSession.() -> Unit): Boolean {
+        val accepted = queue.trySend(task).isSuccess
+        if (!accepted && job.isActive) fatal("Mesh busy · restart to resume")
+        return accepted
     }
 
     fun pin(slot: Int, contact: Contact, previous: Id?, result: (Boolean) -> Unit = {}) = submit {
@@ -191,18 +230,42 @@ internal class MeshSession(
         catch (_: IllegalArgumentException) { LabConsole.note("Contact removal rejected") }
     }
 
+    fun ignore(sender: Id) = submit {
+        router.clearLocalHistoryFor(sender)
+        vault.ignore(sender)
+    }
+
     fun clearHistory() = submit {
         router.clearLocalHistory()
         LabConsole.note("Local message history cleared")
     }
 
-    /** This development build accepts only the fixed synthetic payload at the service boundary. */
-    fun sendDraft(slot: Int, destination: Id, draft: String) {
-        if (!DevelopmentMessagePolicy.permits(draft)) {
-            LabConsole.note("Personal messages remain locked until security acceptance")
-            return
+    /** Successful callback follows durable encrypted outbox acceptance. Never log the draft. */
+    fun sendDraft(slot: Int, destination: Id, draft: String, result: (String?) -> Unit) {
+        val checked = DevelopmentMessagePolicy.validate(draft)
+        if (!checked.valid) { result(checked.error); return }
+        val bytes = checkNotNull(checked.bytes)
+        val submitted = submit {
+            val rows = router.entries
+            val error = when {
+                !router.clockReady -> "Device clock changed · correct time before sending"
+                vault.endpoint.contacts[slot]?.id != destination -> "Contact changed · select again"
+                rows.size >= Limits.SEEN || rows.count { it.box == Box.OUT } >= Limits.ROWS -> "Outbox full · try later"
+                else -> null
+            }
+            if (error != null) withContext(Dispatchers.Main) { result(error) }
+            else {
+                try {
+                    val id = router.enqueue(destination, bytes)
+                    LabConsole.note("Queued ${id.tag()} for contact $slot")
+                    withContext(Dispatchers.Main) { result(null) }
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) { result("Could not store message securely") }
+                    throw e
+                }
+            }
         }
-        fixture(slot, destination)
+        if (!submitted) result("Mesh is stopped or busy")
     }
 
     fun fixture(slot: Int, destination: Id) = submit {
@@ -214,7 +277,7 @@ internal class MeshSession(
         } else if (rows.size >= Limits.SEEN || rows.count { it.box == Box.OUT } >= Limits.ROWS) {
             LabConsole.note("Queue full · fixture skipped")
         } else {
-            val id = router.enqueue(destination, "fixture-0001".encodeToByteArray())
+            val id = router.enqueue(destination, DevelopmentMessagePolicy.fixture.encodeToByteArray())
             LabConsole.note("Queued ${id.tag()} for contact $slot")
         }
     }
@@ -329,7 +392,9 @@ internal class MeshSession(
         val history = conversationRows(rows, journal.history(120))
         view.value = MeshView(vault.endpoint.self, vault.localName, vault.endpoint.contacts, vault.names.toMap(),
             conversationItems(history, vault.endpoint.identity, System.currentTimeMillis(),
-                router.activeTransfers), peers.size, summary, recent)
+                router.activeTransfers, peers.values.map { it.node }.toSet()), peers.size, summary, recent,
+            vault.endpoint.unsaved, peers.values.map { MeshLink(it.node, it.relay) },
+            rows.count { it.box == Box.OUT && it.pending && it.envelope?.header?.kind == Kind.TEXT })
         MeshStorage.last.value = view.value
     }
 }

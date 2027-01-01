@@ -182,7 +182,7 @@ internal class LabService : Service(), LabPlatform {
             this, 1, Intent(this, LabService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, LAB_CHANNEL)
-            .setSmallIcon(R.drawable.ic_ble_lab)
+            .setSmallIcon(R.drawable.ic_mesh_notification)
             .setContentTitle(if (secure) "Encrypted mesh test" else "Bluetooth lab active")
             .setContentText(if (relay) "Relay enabled" else "Relay off")
             .setContentIntent(open)
