@@ -109,9 +109,19 @@ class Router(
         flights.entries.removeAll { it.value.until <= now || rows[it.value.id]?.pending != true }
     }
 
-    // Delivered and link-accepted rows stay for replay protection until expiry but no longer use
-    // queue space. The seen limit still bounds every row.
-    private fun space(box: Box) = rows.values.count { it.box == box } < Limits.ROWS
+    // Finished envelopes stay for replay protection until expiry but no longer use queue space; the
+    // seen limit bounds every row. Relayed ones also keep to a share of it, so that other people's
+    // traffic cannot leave this phone without room for its own.
+    private fun relayRoom(): Boolean {
+        var kept = 0
+        var waiting = 0
+        for (row in rows.values) {
+            if (row.box != Box.RELAY) continue
+            kept++
+            if (row.pending) waiting++
+        }
+        return kept < Limits.RELAYED && waiting < Limits.ROWS
+    }
 
     // Texts and receipts queue separately, so a full outbox never stops this phone acknowledging
     // what it receives.
@@ -235,7 +245,7 @@ class Router(
         val row = Entry(h.id, value.digest, if (local) Box.IN else Box.RELAY,
             expires, h.created + h.lifetime + Limits.SKEW, value, peer, frame.hops)
         if (!local) {
-            if (!space(Box.RELAY)) return false
+            if (!relayRoom()) return false
             commit(listOf(row))
             observer.stored(row, peer, frame.hops)
             return true
@@ -246,7 +256,7 @@ class Router(
             Kind.TEXT -> {
                 val text = opened.history
                 val limit = if (text == null) Limits.STRUCTURED else Limits.TEXT
-                if (data.size !in 1..limit || rows.size + 2 > Limits.SEEN || !space(Box.IN) ||
+                if (data.size !in 1..limit || rows.size + 2 > Limits.SEEN ||
                     waiting(Kind.RECEIPT) >= Limits.ROWS) return false
                 if (text != null && runCatching { text.decodeToString(throwOnInvalidSequence = true) }.isFailure) {
                     return false

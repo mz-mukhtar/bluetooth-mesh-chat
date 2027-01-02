@@ -10,6 +10,8 @@ object Limits {
     const val LINKS = 6
     const val ROWS = 256
     const val SEEN = 4096
+    /** Most records kept for envelopes this phone carried for others. */
+    const val RELAYED = SEEN / 2
     const val PEERS = 16
     const val TRIES = 8
     /** Direct attempts spread over the 24-hour envelope life; relay offers still stop at TRIES. */
