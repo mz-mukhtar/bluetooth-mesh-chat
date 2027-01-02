@@ -61,6 +61,27 @@ Status: planned, no Android build or physical measurement in Phase 0. The owner 
 | T45 | 7 | Stationary and mobile volunteers, true disconnected-time store/carry/forward, different building/obstacle cases. | R03/R15 |
 | T46 | 7 | Trial delivery rates, p50/p95 latency, hop distributions, queue/drop metrics, battery overhead with actual N and duration. | R15/R16 |
 | T47 | 7 | Consent, privacy-safe evidence, anonymized summary, limitations and next recommendations; no extrapolated guarantee. | R11/R15/R20 |
+| T48 | 5.2 | Upgrade the published v2 database: identity, contacts, aliases, history, queue, requests and replay records survive; a failed migration changes nothing. | R21 |
+| T49 | 5.2 | Signed identity card round trip with Amharic and Arabic names; tampered, oversized and unsupported codes; old `OM1` codes. | R21/R07 |
+| T50 | 5.2 | Duplicate scan, same name with a new key, 256-contact cap, search and removal. | R21 |
+| T51 | 5.2 | Block and unblock: no request, receipt or notification from a blocked identity; request limits still hold. | R21/R12 |
+| T52 | 5.2 | Name update only through an authenticated message; local alias wins. | R21 |
+| T53 | 5.2 | One notification per new stored message; none for duplicate, relay-only, outgoing, blocked, muted or visible conversation. | R22 |
+| T54 | 5.2 | Default notification has no name or text; preview only after opt-in; tap opens the conversation. | R22/R11 |
+| T55 | 5.2 | Denied permission, unread state after restart and locked-screen behavior on phones. | R22 |
+| T56 | 5.2 | Topology report signature, replay, freshness, size, count and rate limits; off by default. | R23 |
+| T57 | 5.2 | Observed, reported and stale links stay distinct. | R23 |
+| T58 | 5.2 | Message inspector shows only recorded evidence; a hop count never becomes a named path. | R23/R09 |
+| T59 | 5.2 | A/B/C direct, negative control, forced relay, reverse and store-carry-forward on phones. | R03/R23 |
+| T60 | 5.2 | Group create, invite, accept, decline, add, remove, leave, close. | R24 |
+| T61 | 5.2 | Forged, replayed and out-of-order membership updates; unauthorized and removed senders. | R24 |
+| T62 | 5.2 | Per-recipient partial delivery, offline member, restart, duplicate handling. | R24/R09 |
+| T63 | 5.2 | Group member and queue capacity under fan-out; a relay cannot read content. | R24/R05/R06 |
+| T64 | 5.2 | Three phones: group conversation direct and relayed. | R24 |
+| T65 | 5.2 | Channel code and post signatures; forged ownership, unauthorized announcement, cross-channel substitution. | R25 |
+| T66 | 5.2 | Replay, rate, storage, hop and expiry limits; private traffic is scheduled first. | R25/R16 |
+| T67 | 5.2 | Join, leave, mute, block author; channel notifications off by default. | R25 |
+| T68 | 5.2 | Three phones: channel post direct and carried by an opted-in relay. | R25 |
 
 Phase 8 requires a dedicated, owner-approved test plan/ADR (hardware compatibility, wire fixtures, role capability, power, privacy, regression). No automatic implementation.
 

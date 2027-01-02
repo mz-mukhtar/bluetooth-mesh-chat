@@ -22,8 +22,14 @@ M = mandatory MVP, R = research/validation objective, L = later and out of curre
 | R16 | R | Design for growth: capped concurrency, bounded flooding, peer encounter reconciliation, backoff and simulator density/load cases; evaluate campus coverage empirically. | T13, T17, T39–T47 |
 | R17 | M | User can explicitly turn mesh/relaying on/off; receipt/UI never suggests unavailable peers are reachable. | T05, T08, T31, T35 |
 | R18 | L | Add dedicated optional relay hardware, including ESP32, or extra transport only after smartphone prototype. | Phase 8 separate gates |
-| R19 | L | Public/group channels/media/iOS/internet and production distribution excluded from MVP. | Scope review |
+| R19 | L | Media, iOS, internet and production distribution excluded from MVP. Groups and local public channels moved into scope for `0.6.0-alpha` by D41 (R24, R25). | Scope review |
 | R20 | M | No app-install or public release without consent; no mandatory GPS/location tracking; no emergency guarantee. | Pilot approval, privacy review |
+
+| R21 | M | Contacts are identified by cryptographic identity, capped at 256 (a raisable limit), with signed display names, local aliases, block/unblock and a migration that keeps identity, keys, history and queues. | T48–T52 |
+| R22 | M | Local notifications only for newly authenticated and stored messages, without names or text by default; persistent unread and mute state; no push service. | T53–T55 |
+| R23 | M | Network view and message inspector distinguish observed, peer-reported, stale and unknown information; topology sharing is opt-in and bounded. | T56–T59 |
+| R24 | M | Private groups of at most 8 members (raisable) with owner-signed membership, per-recipient encryption and per-recipient delivery state. | T60–T64 |
+| R25 | M | Local public and announcement channels: explicit join, signed and visibly public posts, bounded forwarding that never starves private traffic. | T65–T68 |
 
 ## Interpretation
 

@@ -149,3 +149,9 @@ Organizer check: run `python3 scripts/check_repository.py`. This verifies file p
 - Codex, branch `phase-2-3-mesh-security` from `08c114d`. Phase 2 checkpoint `11b9111` implements direct-first routing, versioned frames and SQLite persistence. Phase 3 checkpoint `e1c7aee` adds QR pins, encrypted storage, signatures, HPKE and authenticated receipts. Independent source review and recheck covered the corrections in `f57fa3a`.
 - R02–R07, R09, R11–R13, R16–R17. Host portions of T09–T25 and the Phase 1 regression suite passed. 98 tests, zero skips, lint zero errors and six warnings, debug APK v2 signature and permissions checked. See [Phase 2](../tests/evidence/phase-02-host.md) and [Phase 3](../tests/evidence/phase-03-host.md) for commands, artifact hash, test details and limitations.
 - No ADB, devices, installs or publication in this sprint. K25–K29 remain open. The next gate requires the [three-device procedure](FIELD_TEST_GUIDE.md#combined-03-secure-lab-phone-acceptance), security evidence and owner review. Do not start later phases or use personal messages.
+
+## 0.6.0-alpha sprint start, 2027-01-02
+
+- Owner-approved scope: D41 and D42, requirements R21–R25, tests T48–T68. Branch `sprint-0.6` from `185ffcf`.
+- Baseline before changes: `./gradlew :mesh-core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` passed with 118 tests, 0 failures, 0 skipped, lint 0 errors and 7 warnings.
+- No device was attached. All physical gates remain pending.
