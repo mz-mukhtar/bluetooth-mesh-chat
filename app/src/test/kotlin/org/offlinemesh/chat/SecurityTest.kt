@@ -90,7 +90,11 @@ class SecurityTest {
         net.run(0 to 1, 0 to 2, 1 to 2)
         assertEquals(listOf(0 to 2, 2 to 0), net.trace)
         val receipt = recipient.entries.single { it.box == Box.OUT }.envelope!!
-        assertTrue(net.restart(0).receive(c.identity, Transfer(receipt, 1, 0)) is Reject)
+        // A replayed receipt changes nothing. It is acknowledged so that its carrier stops offering it.
+        val replayed = net.restart(0)
+        val before = replayed.entries
+        assertTrue(replayed.receive(c.identity, Transfer(receipt, 1, 0)) is Commit)
+        assertEquals(before, replayed.entries)
         val restarted = net.restart(2)
         assertTrue(restarted.receive(a.identity, Transfer(sender.entries.first().envelope!!, 1, 0)) is Commit)
         assertEquals(2, restarted.entries.size)

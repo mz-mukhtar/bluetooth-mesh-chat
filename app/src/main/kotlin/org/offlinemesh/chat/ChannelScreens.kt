@@ -39,7 +39,7 @@ internal fun AddChannelScreen(ui: Ui) {
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionTitle("Join a channel")
-        Text("Scan or paste a channel code. Public channels are readable by anyone who takes part, " +
+        Text("Scan or paste a channel code. Public channels are readable by anyone who takes part. " +
             "With relaying on, your phone also passes on other people's posts in channels you join.",
             style = MaterialTheme.typography.bodySmall)
         if (scanning) {

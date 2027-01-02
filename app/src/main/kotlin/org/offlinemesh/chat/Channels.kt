@@ -44,6 +44,8 @@ internal sealed interface PublicContent {
         const val POST_LIFE = 43_200_000L
         /** An offer the other phone did not ask for is repeated, in case it joins the channel later. */
         const val REOFFER = 60_000L
+        /** A sent item is offered again later, in case the other phone's rate limit dropped it. */
+        const val RESEND = 300_000L
 
         private fun DataOutputStream.short(text: String) {
             val bytes = text.encodeToByteArray()
@@ -182,8 +184,9 @@ internal class Bulletin(
     private val authors = linkedMapOf<Id, Rate>()
     private val global = Rate(10, 2_000)
     private val offers = linkedMapOf<Id, Rate>()
-    /** When each item was last offered to a link in this connection, or [ANSWERED] once sent. */
-    private val offered = mutableMapOf<Id, LinkedHashMap<Id, Long>>()
+    /** When each item may next be offered to a link, and whether a request for it is still open. */
+    private class Offered(val due: Long, val open: Boolean)
+    private val offered = mutableMapOf<Id, LinkedHashMap<Id, Offered>>()
     private val asked = mutableMapOf<Id, MutableSet<Id>>()
     private val random = SecureRandom()
 
@@ -233,12 +236,27 @@ internal class Bulletin(
         parsed.remove(id)
     }
 
-    /** Keep the newest posts per joined channel, and a separate bounded pool for everyone else. */
+    /**
+     * Keep the newest posts per joined channel, and a separate bounded pool for everyone else. Posts
+     * from strangers go first, so that new identities cannot push out the owner, contacts or this phone.
+     */
     private fun trim(channel: Id) {
-        val same = if (channel in joined) items.values.map { it.second }.filter { it.channel == channel }
-            else items.values.map { it.second }.filter { it.channel !in joined }
-        same.sortedBy { it.received }.take((same.size - Capacity.POSTS).coerceAtLeast(0)).forEach { drop(it.id) }
+        val same = items.values.map { it.second }.filter {
+            !current(it) && if (channel in joined) it.channel == channel else it.channel !in joined
+        }
+        same.sortedWith(compareBy<Stored> { trusted(it) }.thenBy { it.received })
+            .take((same.size - Capacity.POSTS).coerceAtLeast(0)).forEach { drop(it.id) }
     }
+
+    private fun trusted(item: Stored): Boolean {
+        val post = cache(item) as? PublicContent.Post ?: return true
+        val author = post.author.id
+        return author == endpoint.identity || author == get(item.channel)?.descriptor?.owner?.id ||
+            endpoint.pinned(author)
+    }
+
+    /** The publisher list in force for a joined channel. It stays on offer after its item expires. */
+    private fun current(item: Stored) = get(item.channel)?.bytes?.contentEquals(item.bytes) == true
 
     fun create(name: String, description: String, announcement: Boolean): Channel {
         val label = Names.clean(name) ?: throw Refused("Choose a channel name")
@@ -334,9 +352,10 @@ internal class Bulletin(
 
     fun expire(now: Long) {
         seen.values.removeAll { it <= now }
-        // Posts in joined channels stay as history. Everything else goes when it expires.
+        // Posts in joined channels stay as history, and so does the publisher list in force.
         items.values.map { it.second }.filter {
-            it.expires <= now && (it.channel !in joined || cache(it) is PublicContent.Descriptor)
+            it.expires <= now && !current(it) &&
+                (it.channel !in joined || cache(it) is PublicContent.Descriptor)
         }.forEach { drop(it.id) }
     }
 
@@ -354,12 +373,11 @@ internal class Bulletin(
         val sent = offered.getOrPut(link) { linkedMapOf() }
         // Never-offered items come first, newest first; then the one offered longest ago.
         val item = items.values.map { it.second }.filter {
-            val at = sent[it.id]
-            it.expires > now && it.links < MeshFrame.PUBLIC_LINKS && (forward || mine(it)) &&
-                (at == null || at != ANSWERED && now - at >= PublicContent.REOFFER)
-        }.minWithOrNull(compareBy<Stored> { sent[it.id] ?: Long.MIN_VALUE }.thenByDescending { it.received })
+            (it.expires > now || current(it)) && it.links < MeshFrame.PUBLIC_LINKS && (forward || mine(it)) &&
+                now >= (sent[it.id]?.due ?: now)
+        }.minWithOrNull(compareBy<Stored> { sent[it.id]?.due ?: Long.MIN_VALUE }.thenByDescending { it.received })
             ?: return null
-        sent[item.id] = now
+        sent[item.id] = Offered(now + PublicContent.REOFFER, true)
         if (sent.size > 512) sent.remove(sent.keys.first())
         return PublicOffer(item.id, item.channel)
     }
@@ -390,10 +408,9 @@ internal class Bulletin(
             val sent = offered[link]
             val item = items[frame.item]?.second
             // Each offer is answered at most once.
-            val at = sent?.get(frame.item)
-            if (at == null || at == ANSWERED || item == null || item.expires <= now) null
+            if (sent?.get(frame.item)?.open != true || item == null || item.expires <= now && !current(item)) null
             else {
-                sent[frame.item] = ANSWERED
+                sent[frame.item] = Offered(now + PublicContent.RESEND, false)
                 PublicItem(item.links + 1, item.bytes)
             }
         }
@@ -408,10 +425,10 @@ internal class Bulletin(
         val id = short(frame.bytes)
         // Unrequested items are ignored before any signature work.
         if (asked[link]?.remove(id) != true || known(id)) return
-        if (!global.take(now)) return
+        // Only valid items use the shared allowance. Checking the signature first is bounded by the
+        // per-link offer budget.
         val content = PublicContent.parse(frame.bytes) ?: return
-        val channel = content.channel
-        if (!wants(channel, relay)) return
+        if (!wants(content.channel, relay) || !global.take(now)) return
         // The same channel must be offered and delivered; a post names its channel inside the signature.
         when (content) {
             is PublicContent.Descriptor -> acceptDescriptor(content, id, frame, now)
@@ -485,6 +502,5 @@ internal class Bulletin(
     private companion object {
         const val CHANNEL = "channel"
         const val ITEM = "public"
-        const val ANSWERED = Long.MAX_VALUE
     }
 }

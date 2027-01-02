@@ -31,8 +31,8 @@ Mesh frames: 8 offer (item ID 16, channel ID 16), 9 request (item ID 16), 10 ite
 - At most 4 links, lifetime at most 24 hours (posts default to 12).
 - Private traffic is scheduled first: a link gets a public offer only when it has no private exchange in flight, at most one every 5 seconds.
 - An offer that drew no request is repeated on the same connection after 60 seconds, so a phone that joins a channel (or turns carrying on) while connected still receives it. An item that was sent is not offered again on that connection.
-- Receive limits: 6 posts per author per minute, 30 items per minute in total, 12 offers per link with one more each second.
-- 16 joined channels, 64 posts shown per channel, 64 carried items for others. Carried items are deleted when they expire. Posts in joined channels stay as local history but are no longer forwarded after expiry.
+- Receive limits: 6 posts per author per minute, 30 items per minute in total, 12 offers per link with one more each second. Only validly signed, wanted items count toward the total. An item that was sent may be offered again after 5 minutes, so one dropped by a limit can still arrive.
+- 16 joined channels, 64 posts shown per channel, 64 carried items for others. Carried items are deleted when they expire. Posts in joined channels stay as local history but are no longer forwarded after expiry. The publisher list in force stays on offer. When a channel is full, posts from identities that are neither the owner, a contact, a group member nor this phone are dropped first.
 - Text at most 1024 UTF-8 bytes.
 
 ## Moderation

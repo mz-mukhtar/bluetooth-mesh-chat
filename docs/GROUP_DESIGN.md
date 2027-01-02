@@ -35,7 +35,7 @@ A transfer that fails these rules is rejected, so the sender retries within the 
 
 ## Membership and consistency
 
-States on one phone: invited, joined, left, removed. The owner publishes a new revision after every change: invite, accept, decline, leave, add, remove, rename, close. Removed members are sent the new roster so they learn it. A re-added member must accept again.
+States on one phone: invited, joined, left, removed. The owner publishes a new revision after every change: invite, accept, decline, leave, add, remove, rename, close. Removed members are sent the new roster so they learn it. A re-added member must accept again: the owner ignores an answer written before the revision at which that member was added again. A member who accepted and never learned of a removal sends the acceptance again.
 
 Disconnected phones converge only when messages reach them:
 

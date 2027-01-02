@@ -22,6 +22,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures.compose = true
+    // `-Pstress` enables the load runs, which are skipped otherwise.
+    testOptions.unitTests.all {
+        it.systemProperty("mesh.stress", (project.findProperty("stress") != null).toString())
+        it.maxHeapSize = "2g"
+    }
 }
 
 kotlin {

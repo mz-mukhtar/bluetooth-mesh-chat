@@ -213,13 +213,14 @@ internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) :
                     verify(introduced)
                     sender = introduced
                 }
-                // Group content never creates a message request.
-                if (saved == null && !structured) {
-                    val request = request(introduced.id)
-                    require(if (request != null) request.count < MESSAGES else requests.any { it == null })
-                }
             } else {
                 require(known != null && first and (PROFILE or STRUCTURED) == 0)
+            }
+            // A text from anyone unsaved counts as a request, with or without an introduction (a group
+            // member's key is already known). Group content never creates one.
+            if (h.kind == Kind.TEXT && saved == null && !structured) {
+                val request = request(h.origin)
+                require(if (request != null) request.count < MESSAGES else requests.any { it == null })
             }
             if (first and PROFILE != 0) {
                 val about = ByteBuffer.wrap(plain, start, plain.size - start)

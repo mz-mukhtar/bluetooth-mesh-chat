@@ -41,7 +41,7 @@ class Router(
     fun clearLocalHistory() {
         val store = journal as HistoryJournal
         val changed = rows.values.filter { it.history != null }.map { it.copy(history = null) }
-        store.clearHistory(now, changed)
+        store.clearHistory(maxOf(now, watermark), changed)
         changed.forEach { rows[it.id] = it }
     }
     /** Hide an ignored sender's old plaintext without erasing replay markers or receipts. */
@@ -53,7 +53,7 @@ class Router(
         val archived = store.history(Limits.HISTORY).filter {
             it.envelope?.header?.origin == sender && it.box != Box.OUT
         }.map { it.id }
-        store.clearHistoryFor(now, changed, archived)
+        store.clearHistoryFor(maxOf(now, watermark), changed, archived)
         changed.forEach { rows[it.id] = it }
     }
     var clockReady = false
@@ -235,15 +235,21 @@ class Router(
         if (!local && (!relay || frame.hops == h.maxLinks)) return false
         val existing = rows[h.id]
         if (existing != null) {
-            if (existing.digest != value.digest || existing.box == Box.SEEN) return false
+            if (existing.digest != value.digest) return false
+            // A second copy of a receipt already used is acknowledged again, so that whoever carried
+            // it stops offering it.
+            if (existing.box == Box.SEEN) return local && h.kind == Kind.RECEIPT
             if (!local && frame.hops < existing.hops && existing.previous != peer) {
                 commit(listOf(existing.copy(hops = frame.hops, previous = peer, expires = minOf(existing.expires, expires))))
             }
+            if (local && h.kind == Kind.TEXT && peer == h.origin) resendReceipt(h.id, h.origin)
             return true
         }
         if (rows.size >= Limits.SEEN || !allow(peer)) return false
-        val row = Entry(h.id, value.digest, if (local) Box.IN else Box.RELAY,
-            expires, h.created + h.lifetime + Limits.SKEW, value, peer, frame.hops)
+        // A relay cannot verify an envelope, so it remembers it only as long as it arrived to live:
+        // otherwise nearly expired junk would fill the ledger for a day.
+        val forget = (if (local) h.created + h.lifetime else expires) + Limits.SKEW
+        val row = Entry(h.id, value.digest, if (local) Box.IN else Box.RELAY, expires, forget, value, peer, frame.hops)
         if (!local) {
             if (!relayRoom()) return false
             commit(listOf(row))
@@ -261,7 +267,9 @@ class Router(
                 if (text != null && runCatching { text.decodeToString(throwOnInvalidSequence = true) }.isFailure) {
                     return false
                 }
-                val receipt = originate(h.origin, Kind.RECEIPT, h.id.bytes() + value.digest.bytes(), Limits.LIFE, Limits.LINKS)
+                // A receipt remembers which message it answers, so it can be sent again.
+                val receipt = originate(h.origin, Kind.RECEIPT, h.id.bytes() + value.digest.bytes(), Limits.LIFE,
+                    Limits.LINKS).copy(previous = h.id)
                 check(receipt.id != h.id)
                 commit(listOf(row.copy(history = text?.let(::Id)), receipt),
                     admission = endpoint.prepareAdmission(value))
@@ -281,6 +289,14 @@ class Router(
         return true
     }
 
+    // The sender delivered the message again after the usual pause, so it has no receipt, whoever
+    // claimed to have taken it. The direct attempt limit still applies.
+    private fun resendReceipt(message: Id, sender: Id) {
+        val receipt = rows.values.firstOrNull { it.box == Box.OUT && it.previous == message } ?: return
+        val attempt = receipt.attempts[sender]?.takeIf { it.accepted && it.retryAt <= now } ?: return
+        commit(listOf(receipt.copy(attempts = receipt.attempts + (sender to attempt.copy(accepted = false, retryAt = now)))))
+    }
+
     // A receipt was already encrypted and durably addressed while the sender descriptor was
     // available. Ignoring that sender later must not strand the authenticated receipt.
     private fun reachable(header: Header) =
@@ -295,7 +311,10 @@ class Router(
         val previous = row.attempts[peer.node]
         // Reserve the final slot for a future direct encounter.
         if (previous == null && row.attempts.size >= (if (direct) Limits.PEERS else Limits.PEERS - 1)) return null
-        if (previous != null && (previous.accepted || previous.retryAt > now)) return null
+        // An acceptance is only a claim by whoever holds that node ID. For this phone's own text it
+        // pauses direct delivery; the verified receipt alone ends it.
+        val final = previous?.accepted == true && !(direct && row.box == Box.OUT)
+        if (previous != null && (final || previous.retryAt > now)) return null
         // A spent budget ends relay offers. Direct delivery can resume on the same live link
         // after cooldown if the recipient verifies a sender later. The lifetime and direct cap
         // bound this even if the link never disconnects.
@@ -317,8 +336,9 @@ class Router(
     fun next(neighbors: List<Neighbor>, paused: Set<Id> = emptySet()): Send? {
         require(neighbors.size <= 4)
         val ready = neighbors.associateBy { it.node }
+        val ordered = rows.values.filter { it.box == Box.OUT } + rows.values.filter { it.box == Box.RELAY }
         for (direct in listOf(true, false)) {
-            for (row in rows.values) {
+            for (row in ordered) {
                 if (!row.pending || (!relay && row.box == Box.RELAY) || flights.values.any { it.id == row.id }) continue
                 val h = checkNotNull(row.envelope).header
                 if (row.box == Box.OUT && !reachable(h)) continue

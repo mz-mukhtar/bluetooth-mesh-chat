@@ -31,6 +31,8 @@ internal data class Group(
     val answer: Boolean = false,
     /** Owner only: the roster envelope last queued to each person, cancelled when superseded. */
     val sent: Map<Id, Id> = emptyMap(),
+    /** Owner only: the revision at which someone was added again. Older answers from them are void. */
+    val since: Map<Id, Int> = emptyMap(),
 ) {
     fun member(id: Id) = members.firstOrNull { it.id == id }
     val route get() = "group/${stableItemKey(id)}"
@@ -255,7 +257,10 @@ internal class GroupBook(private val records: Sealed, private val self: Contact)
         }
         val next = Group(
             content.group, sender.id, content.revision, content.name, content.closed, content.members, status,
-            muted = old?.muted == true, answer = answer || (old?.answer == true && status == old.status),
+            muted = old?.muted == true,
+            // The owner has not seen this phone's acceptance, for example after adding it again.
+            answer = answer || (old?.answer == true && status == old.status) ||
+                (old?.status == Membership.JOINED && status == Membership.JOINED && mine?.joined == false),
         )
         val invited = status == Membership.INVITED && old?.status != Membership.INVITED
         return change(next, if (!invited) null
@@ -263,6 +268,7 @@ internal class GroupBook(private val records: Sealed, private val self: Contact)
     }
 
     private fun answer(group: Group, sender: Contact, content: GroupContent.Answer): Change? {
+        if (content.revision < (group.since[sender.id] ?: 0)) return null
         val member = group.member(sender.id)
         val others = group.members.map { it.id }.filter { it != self.id }.toSet()
         val next = when {
@@ -325,6 +331,7 @@ internal class GroupBook(private val records: Sealed, private val self: Contact)
         publish(group.copy(
             members = group.members + Member(contact, GroupContent.rosterName(name), false),
             former = group.former.filter { it.id != contact.id },
+            since = group.since + (contact.id to group.revision + 1),
         ))
     }
 
@@ -450,6 +457,8 @@ internal class GroupBook(private val records: Sealed, private val self: Contact)
             group.announce.forEach { out.id(it) }
             out.writeByte(group.sent.size)
             for ((to, envelope) in group.sent) { out.id(to); out.id(envelope) }
+            out.writeShort(group.since.size)
+            for ((member, revision) in group.since) { out.id(member); out.writeInt(revision) }
         }
         return bytes.toByteArray()
     }
@@ -469,7 +478,9 @@ internal class GroupBook(private val records: Sealed, private val self: Contact)
         val former = List(input.readUnsignedByte()) { input.contact() }
         val announce = List(input.readUnsignedByte()) { input.id(32) }.toSet()
         val sent = List(input.readUnsignedByte()) { input.id(32) to input.id(16) }.toMap()
-        return Group(id, owner, revision, name, closed, members, status, former, muted, announce, answer, sent)
+        val since = if (input.available() == 0) emptyMap()
+            else List(input.readUnsignedShort()) { input.id(32) to input.readInt() }.toMap()
+        return Group(id, owner, revision, name, closed, members, status, former, muted, announce, answer, sent, since)
     }
 
     private fun encodeMessage(message: GroupMessage): ByteArray {

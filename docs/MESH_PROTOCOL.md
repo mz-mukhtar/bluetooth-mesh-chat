@@ -205,4 +205,8 @@ Plaintext flag `0x40` marks a structured body of at most 1792 bytes inside an or
 
 ## 0.6.0-alpha public channel frames (D47)
 
-Frame 8 is a public offer (item ID 16, channel ID 16), frame 9 a request (item ID 16) and frame 10 an item: links traversed u8 (1 to 4), then at most 1400 signed bytes. They are sent only on greeted secure links, are never stored in the routing journal, receive no commit or receipt and consume no private retry budget. A phone with relaying off offers only items it signed and forwards no topology report (D49). A sender answers each offered item once per connection and repeats an unrequested offer no sooner than 60 seconds later. Item formats, signature context and limits are in [public channels](PUBLIC_CHANNELS.md).
+Frame 8 is a public offer (item ID 16, channel ID 16), frame 9 a request (item ID 16) and frame 10 an item: links traversed u8 (1 to 4), then at most 1400 signed bytes. They are sent only on greeted secure links, are never stored in the routing journal, receive no commit or receipt and consume no private retry budget. A phone with relaying off offers only items it signed and forwards no topology report (D49). A sender answers each offer once, repeats an unrequested offer no sooner than 60 seconds later and may offer a sent item again after 5 minutes. Item formats, signature context and limits are in [public channels](PUBLIC_CHANNELS.md).
+
+## 0.6.0-alpha review corrections (D51)
+
+No encoding changes. A link acceptance of this phone's own text only pauses direct delivery; retries continue within the direct limits until the verified receipt arrives. A recipient whose receipt was marked accepted sends it again when the sender delivers the message again after 30 seconds. A second copy of a receipt already used is acknowledged and otherwise ignored. A relay keeps a record only until the life the envelope arrived with, plus five minutes. This phone's own envelopes are offered before carried ones.
