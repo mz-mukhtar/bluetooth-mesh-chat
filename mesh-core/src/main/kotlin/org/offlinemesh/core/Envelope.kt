@@ -17,6 +17,8 @@ object Limits {
     /** Direct attempts spread over the 24-hour envelope life; relay offers still stop at TRIES. */
     const val DIRECT_TRIES = 32
     const val TIMEOUT = 30_000L
+    /** Extra wait before resending a text that was accepted but has no receipt yet. */
+    const val RECEIPT_WAIT = 570_000L
     const val TEXT = 1024
     /** Largest structured (non-text) body. Fits the 2048-byte envelope body with its headers. */
     const val STRUCTURED = 1792

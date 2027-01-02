@@ -312,9 +312,13 @@ class Router(
         // Reserve the final slot for a future direct encounter.
         if (previous == null && row.attempts.size >= (if (direct) Limits.PEERS else Limits.PEERS - 1)) return null
         // An acceptance is only a claim by whoever holds that node ID. For this phone's own text it
-        // pauses direct delivery; the verified receipt alone ends it.
-        val final = previous?.accepted == true && !(direct && row.box == Box.OUT)
-        if (previous != null && (final || previous.retryAt > now)) return null
+        // pauses direct delivery for a long while; the verified receipt alone ends it. A short pause
+        // would fill a busy link with resends while receipts still wait their turn.
+        if (previous != null) {
+            val accepted = previous.accepted
+            if (accepted && !(direct && row.box == Box.OUT)) return null
+            if (previous.retryAt + (if (accepted) Limits.RECEIPT_WAIT else 0) > now) return null
+        }
         // A spent budget ends relay offers. Direct delivery can resume on the same live link
         // after cooldown if the recipient verifies a sender later. The lifetime and direct cap
         // bound this even if the link never disconnects.
@@ -336,7 +340,17 @@ class Router(
     fun next(neighbors: List<Neighbor>, paused: Set<Id> = emptySet()): Send? {
         require(neighbors.size <= 4)
         val ready = neighbors.associateBy { it.node }
-        val ordered = rows.values.filter { it.box == Box.OUT } + rows.values.filter { it.box == Box.RELAY }
+        // Receipts first, since they free the other phone's queue. Then this phone's texts, those
+        // not yet accepted before those only awaiting a receipt, and carried envelopes last.
+        val ordered = rows.values.filter { it.pending }.sortedBy { row ->
+            val header = checkNotNull(row.envelope).header
+            when {
+                row.box == Box.RELAY -> 3
+                header.kind == Kind.RECEIPT -> 0
+                row.attempts[header.destination]?.accepted == true -> 2
+                else -> 1
+            }
+        }
         for (direct in listOf(true, false)) {
             for (row in ordered) {
                 if (!row.pending || (!relay && row.box == Box.RELAY) || flights.values.any { it.id == row.id }) continue

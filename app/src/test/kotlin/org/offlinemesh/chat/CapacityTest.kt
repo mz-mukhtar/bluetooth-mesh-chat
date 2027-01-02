@@ -37,4 +37,27 @@ class CapacityTest {
         assertEquals(Limits.ROWS, sim.arrived())
         assertTrue(sim.net[1].workspace.router.entries.count { it.box == Box.RELAY } > Limits.ROWS)
     }
+
+    /**
+     * Two linked phones kept at the link's pace, one exchange per five seconds each way. Resending
+     * messages whose receipts are still queued must not crowd out the receipts.
+     */
+    @Test fun sustainedTwoWayTrafficDoesNotCollapse() {
+        val sim = Sim(2)
+        sim.introduce(0, 1)
+        sim.connect(0, 1)
+        var next = 0
+        sim.run(2_400) {
+            if (next < 300 && sim.net.clock % 5_000 == 0L) {
+                sim.send(next % 2, 1 - next % 2, "load $next")
+                next++
+                // A burst of five now and then, as several people typing at once would make.
+                if (next % 50 == 0) repeat(5) { sim.send(it % 2, 1 - it % 2, "burst $next $it") }
+            }
+            next == 300 && sim.confirmed().size == sim.sent.size
+        }
+        assertEquals(sim.sent.size, sim.arrived())
+        assertEquals(sim.sent.size, sim.confirmed().size)
+        assertEquals(0, sim.duplicates())
+    }
 }
