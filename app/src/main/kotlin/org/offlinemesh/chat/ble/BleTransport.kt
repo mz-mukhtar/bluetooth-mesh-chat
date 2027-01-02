@@ -73,6 +73,7 @@ internal class BleTransport(
         var client: BluetoothGatt? = null
         var rx: BluetoothGattCharacteristic? = null
         var wire: LabLink? = null
+        var rssi: Int? = null
     }
 
     private data class Backoff(val failures: Int, val until: Long)
@@ -323,7 +324,7 @@ internal class BleTransport(
         }
         advance(link, Phase.READY)
         backoffs.remove(link.device)
-        event(TransportEvent.PeerReady(link.handle, peer, link.role, link.mtu, checkNotNull(link.wire).sendLimit))
+        event(TransportEvent.PeerReady(link.handle, peer, link.role, link.mtu, checkNotNull(link.wire).sendLimit, link.rssi))
     }
 
     private fun pump(link: Link) {
@@ -374,6 +375,7 @@ internal class BleTransport(
             nextConnect = time + 1_000 + Random.nextLong(1_000)
             event(TransportEvent.PeerSeen(result.rssi))
             val link = newLink(result.device, LinkRole.CENTRAL, Phase.CONNECTING)
+            link.rssi = result.rssi
             link.client = result.device.connectGatt(context, false, clientCallbacks(link), BluetoothDevice.TRANSPORT_LE)
             if (link.client == null) drop(link, "Could not open GATT client")
         }

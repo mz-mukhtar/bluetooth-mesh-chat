@@ -1,8 +1,5 @@
 package org.offlinemesh.chat
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.LocalContentColor
@@ -15,11 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.cos
@@ -78,55 +72,5 @@ internal fun Avatar(name: String, seed: Int, size: Int = 44) {
         // The first code point, so a name starting with a supplementary character stays whole.
         val initial = if (name.isEmpty()) "" else String(Character.toChars(name.codePointAt(0)))
         Text(initial.uppercase(), style = MaterialTheme.typography.titleMedium)
-    }
-}
-
-internal data class MapNode(val label: String, val relay: Boolean, val saved: Boolean)
-
-/** This device in the middle, one spoke per linked peer. The pulse runs briefly after a change. */
-@Composable
-internal fun MeshMap(nodes: List<MapNode>, active: Boolean, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    val pulse = remember { Animatable(1f) }
-    // Finite on purpose: a radar that never stops costs battery.
-    LaunchedEffect(nodes, active) {
-        if (active) repeat(3) {
-            pulse.snapTo(0f)
-            pulse.animateTo(1f, tween(1400, easing = LinearEasing))
-        }
-    }
-    Surface(color = colors.surfaceContainer, shape = MaterialTheme.shapes.large, modifier = modifier) {
-        Canvas(Modifier.fillMaxWidth().height(260.dp).semantics {
-            contentDescription = "Mesh map: ${nodes.size} linked devices"
-        }) {
-            val radius = size.minDimension / 2.4f
-            val grid = 32.dp.toPx()
-            var x = center.x % grid
-            while (x < size.width) {
-                drawLine(colors.outlineVariant.copy(alpha = .35f), Offset(x, 0f), Offset(x, size.height)); x += grid
-            }
-            var y = center.y % grid
-            while (y < size.height) {
-                drawLine(colors.outlineVariant.copy(alpha = .35f), Offset(0f, y), Offset(size.width, y)); y += grid
-            }
-            for (step in 1..3) drawCircle(colors.outline.copy(alpha = .45f), radius * step / 3, style = Stroke(1.dp.toPx()))
-            if (active && pulse.value < 1f) {
-                drawCircle(colors.primary.copy(alpha = 1f - pulse.value), radius * 1.15f * pulse.value,
-                    style = Stroke(2.dp.toPx()))
-            }
-            nodes.forEachIndexed { index, node ->
-                val angle = 2 * PI * index / nodes.size - PI / 5
-                val end = center + Offset((radius * cos(angle)).toFloat(), (radius * sin(angle)).toFloat())
-                val color = if (node.saved) colors.primary else colors.tertiary
-                drawLine(color.copy(alpha = .8f), center, end, 2.dp.toPx(),
-                    pathEffect = if (node.saved) null else PathEffect.dashPathEffect(floatArrayOf(14f, 10f)))
-                drawCircle(color.copy(alpha = .22f), 18.dp.toPx(), end)
-                drawCircle(color, 8.dp.toPx(), end)
-                if (node.relay) drawCircle(colors.secondary, 14.dp.toPx(), end, style = Stroke(2.dp.toPx()))
-            }
-            val me = if (active) colors.primary else colors.outline
-            drawCircle(me.copy(alpha = .22f), 24.dp.toPx())
-            drawCircle(me, 11.dp.toPx())
-        }
     }
 }

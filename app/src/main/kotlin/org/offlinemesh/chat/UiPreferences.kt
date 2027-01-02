@@ -15,6 +15,10 @@ internal class UiPreferences(context: Context) {
     var previews: Boolean
         get() = settings.getBoolean("previews", false)
         set(value) { settings.edit().putBoolean("previews", value).apply() }
+    /** Off by default: when on, this phone tells nearby sharing phones about its links. */
+    var topology: Boolean
+        get() = settings.getBoolean("topology", false)
+        set(value) { settings.edit().putBoolean("topology", value).apply() }
     var relay: Boolean
         get() = settings.getBoolean("relay", false)
         set(value) { settings.edit().putBoolean("relay", value).apply() }

@@ -150,6 +150,7 @@ internal fun MessengerScreen(
                         "person" -> if (id != null) PersonScreen(ui, id)
                         "add" -> AddContactScreen(ui, id)
                         "MyCard" -> MyCardScreen(ui)
+                        "info" -> if (id != null) MessageInfoScreen(ui, id)
                         "About" -> AboutScreen(ui)
                         "Notices" -> NoticesScreen()
                         else -> diagnostics()
@@ -258,6 +259,7 @@ private fun header(ui: Ui): Header {
             }
         }
         "person" -> Header("Contact details")
+        "info" -> Header("Message info")
         "add" -> Header("Add contact")
         "MyCard" -> Header("My identity card")
         "About" -> Header("About Mesh Chat")

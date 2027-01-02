@@ -19,6 +19,8 @@ sealed interface TransportEvent {
         val mtu: Int,
         /** Largest characteristic value this end will send to the peer. */
         val chunk: Int,
+        /** Signal strength seen when this phone discovered the peer. Null when the peer connected in. */
+        val rssi: Int? = null,
     ) : TransportEvent {
         val alias: String get() = session.toString().take(8)
     }

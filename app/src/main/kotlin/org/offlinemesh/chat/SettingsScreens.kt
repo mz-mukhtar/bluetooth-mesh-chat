@@ -29,6 +29,7 @@ internal fun SettingsScreen(
     val context = LocalContext.current
     val preferences = remember(context) { UiPreferences(context) }
     var previews by remember { mutableStateOf(preferences.previews) }
+    var topology by remember { mutableStateOf(preferences.topology) }
     LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -71,6 +72,17 @@ internal fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(relayPreference, setRelayPreference)
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Share network reports", style = MaterialTheme.typography.bodyLarge)
+                    Text("Tells nearby sharing phones how many links you have, under a temporary alias. " +
+                        "No names, contacts or messages.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(topology, { topology = it; preferences.topology = it })
             }
         }
         item {

@@ -127,6 +127,8 @@ sealed interface MeshFrame {
     data class Transfer(val envelope: Envelope, val hops: Int, val age: Long) : MeshFrame
     data class Commit(val id: Id, val digest: Id) : MeshFrame
     data class Reject(val id: Id) : MeshFrame
+    /** An opt-in topology report. Never routed or stored as a message. */
+    class Report(val bytes: ByteArray) : MeshFrame
 }
 
 object MeshWire {
@@ -139,6 +141,7 @@ object MeshWire {
             is MeshFrame.Transfer -> b.put(4).put(frame.hops.toByte()).putLong(frame.age).put(frame.envelope.encode())
             is MeshFrame.Commit -> b.put(5).put(frame.id.bytes()).put(frame.digest.bytes())
             is MeshFrame.Reject -> b.put(6).put(frame.id.bytes())
+            is MeshFrame.Report -> b.put(7).put(frame.bytes)
         }
         return b.array().copyOf(b.position())
     }
@@ -160,6 +163,10 @@ object MeshWire {
             }
             5 -> MeshFrame.Commit(b.readId(16), b.readId(32))
             6 -> MeshFrame.Reject(b.readId(16))
+            7 -> {
+                require(b.remaining() in 1..Topology.MAX_BYTES)
+                MeshFrame.Report(ByteArray(b.remaining()).also { b.get(it) })
+            }
             else -> error("Unknown mesh frame")
         }
         require(!b.hasRemaining())

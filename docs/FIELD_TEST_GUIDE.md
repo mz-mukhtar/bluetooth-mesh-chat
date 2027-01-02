@@ -201,3 +201,21 @@ This is a procedure for a later owner-authorized run. Use only consenting A, B a
 4. **T10–T11/T16.** Use Scenario B isolation with A and C unable to connect. Run B-off and B-relay-off controls before enabling the relay. Confirm queued or unconfirmed at A. Start B with relay enabled. Verify both B links, hop 1 store at B, outgoing hop 2 and single inbox commit at C. Observe return receipt and verified delivery at A. Run 20 unique sends per direction, one direction at a time, at least six seconds apart, 30-second deadline per send. Disable B again for the final negative control. Record any unexpectedly direct trial as inconclusive. For link loss interrupt a direct send and observe fallback after the bounded timeout. Distinguish a duplicate event from a fresh inbox commit.
 5. **T12/T15.** Use Scenario C with ten fixtures. Check B stores them and A remains unconfirmed. Stop B, move away from A, restart B with relay on near C, then return B to A for receipts. Record storage and reconnection, waiting time and active transfer time separately. Check ten unique commits and confirmations. Test expiry with the 24-hour profile or record as pending. Short lifetimes in JVM tests require no phone clock changes.
 6. **T20–T25.** Reopen endpoint and relay after authorized process interruption. Verify stable fingerprints and pins, queue and inbox persistence, first-unlock requirements and key loss on disposable state only. Inspect B's authorized local storage and diagnostics for absence of fixture body and endpoint keys. Inspect backup/transfer exclusions, lock screen notification, stop and restart. Record inspection method and redacted result. Apply the [test thresholds](TEST_PLAN.md) and request owner review of each gate.
+
+## 0.6.0-alpha three-phone route proof (T59)
+
+Not run. Use three consenting phones with the same 0.6.0-alpha APK (record its SHA-256, model and API of each). Earlier reports name A = Samsung SM-T733, B = SM-S938B, C = SM-A165F; confirm before use. Use synthetic text such as `T59-3 A to C 14:05`. Builds up to 0.5.0 refuse to link with 0.6 builds.
+
+**Setup.** On each phone set a display name, then scan the other two identity cards in person (Contacts, Scan QR). B does not need to be a contact of A or C for relaying. Note each phone's own pseudonym shown on the Mesh tab ("This phone appears to others as …"). Every message has a reference (tap it) that is the same on all phones that handle it.
+
+**Proof of isolation.** A hop count alone is not proof. A forced-relay run is valid only if A's and C's Mesh tabs never list the other's pseudonym as directly connected during the run. Screenshot both before and after. If they do, the run is inconclusive: increase distance or add an obstacle and repeat.
+
+1. **Direct.** A and C close together, B present with relay off. Send A to C. Expect: A's message info shows a send attempt to C's pseudonym, "stored it", a verified receipt over one reported link, path "This phone → C". C shows "Direct · one link reported".
+2. **Negative control.** Separate A and C until neither lists the other. Stop B's mesh. Send A to C and wait two minutes. Expect: not Delivered, no arrival on C.
+3. **Forced relay.** Keep A and C apart. Start B with relay on, between them. Confirm B lists both pseudonyms and A and C list only B. Send a new A to C message. Expect: B's Mesh tab lists the reference under recent route events with "carried", "offered" and "link accepted"; C shows it once as "Relayed · 2 links reported"; A shows Delivered with "a relay took it".
+4. **Reverse.** Same positions, C to A, same expectations.
+5. **Store, carry and forward.** Stop C's mesh. With A and B linked, send A to C and confirm B recorded "carried". Move B away from A to C (or stop A's mesh), start C. Expect: C receives it once while A was never linked to C. Bring B back to A and record when A shows Delivered.
+
+For each step record: pass, fail or inconclusive; reference; times; screenshots of the three Mesh tabs and message info with names cropped. Then check alerts: lock C before one send and confirm the lock screen shows no name or text (T55).
+
+**Optional network reports.** Turn on Settings, Share network reports on all three. Within a minute A's map should show C as a dashed, reported node through B. Turn it off afterwards.

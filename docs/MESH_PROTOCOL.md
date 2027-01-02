@@ -190,3 +190,11 @@ Envelope, header and frame encodings are unchanged. Only the encrypted plaintext
 ## Phase 5.1 controlled alpha
 
 No frame or envelope encoding changes. The secure composer now accepts arbitrary valid, nonblank Unicode text of at most 1024 UTF-8 bytes. It preserves spaces and line breaks; malformed and oversized text is rejected before durable enqueue. Builds using the introduced-text profile still require compatible secure peers. Unknown-sender admission metadata commits with the inbox and receipt. Inventory Offer responses use a separate per-claimed-peer burst of 12 with refill of one per second, and a global burst of 20 with the same refill; the existing transfer-admission budgets remain. A mesh greeting's node ID is an unverified routing claim, not a saved-contact proof.
+
+## 0.6.0-alpha link mode and topology reports (D45)
+
+The secure HELLO mode byte is 3. Mode 2 was used up to 0.5.0 and is refused. Envelope and chunk formats are unchanged.
+
+Mesh frame type 7 carries a topology report of at most 192 bytes: version 1, reporter public key 32, sequence u32, created epoch ms u64, relay flag u8, non-sharing link count u8, peer count u8 (0 to 4), then per peer an 8-byte alias and relay flag, a 64-byte Ed25519 signature over `OfflineMesh/Topology/v1` followed by all preceding bytes, and an unsigned TTL u8 (1 or 0). An alias is the first 8 bytes of SHA-256 of the reporter key. The key is created per mesh session and is not the identity key.
+
+A sharing phone sends at most one report per 30 s. A receiver requires a timestamp within 5 minutes of its clock, a higher sequence than last seen, 20 s between reports of one alias, and a global budget of 10 with one more every 2 s. It keeps at most 32 reporters, marks them stale after 90 s and forgets them after 10 minutes. A sharing receiver passes a TTL 1 report once to its other direct links with TTL 0. Reports are never stored on disk, never acknowledged and never consume message retry budgets. A report is an authenticated claim by a temporary key, not proof of a link.

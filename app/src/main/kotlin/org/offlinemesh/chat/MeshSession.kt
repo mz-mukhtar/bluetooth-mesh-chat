@@ -45,6 +45,11 @@ internal class MeshSession(
     private val queue = Channel<suspend MeshSession.() -> Unit>(64)
     private val lastIncomingDropNote = AtomicLong(0)
     private val peers = mutableMapOf<PeerHandle, Neighbor>()
+    private val facts = mutableMapOf<PeerHandle, MeshLink>()
+    private val readyFacts = mutableMapOf<PeerHandle, TransportEvent.PeerReady>()
+    private val lost = linkedMapOf<Id, MeshLink>()
+    private val preferences = UiPreferences(context)
+    private lateinit var sharing: TopologySharing
     private val nextSend = mutableMapOf<Id, Long>()
     private val ready = mutableSetOf<PeerHandle>()
     private val greetings = mutableMapOf<PeerHandle, Hello>()
@@ -65,9 +70,9 @@ internal class MeshSession(
                 MeshDatabase(context.applicationContext, MeshStorage.DATABASE).use { db ->
                     workspace = Workspace(db, openVault(db), relay)
                     val notifier = Notifier(context.applicationContext)
-                    val settings = UiPreferences(context)
                     notifier.createChannels()
-                    vault.inbox.onArrival = { notifier.arrived(it, settings.previews, vault.inbox) }
+                    vault.inbox.onArrival = { notifier.arrived(it, preferences.previews, vault.inbox) }
+                    sharing = TopologySharing { preferences.topology }
                     val recovered = router.entries.count { it.pending }
                     if (recovered > 0) LabConsole.note("Recovered $recovered queued envelopes")
                     while (isActive) {
@@ -76,6 +81,7 @@ internal class MeshSession(
                         val expired = live - router.entries.count { it.pending }
                         if (expired > 0) LabConsole.note("Expired $expired queued envelopes")
                         schedule()
+                        shareTopology()
                         val present = SystemClock.elapsedRealtime()
                         if (refreshView || present - lastViewAt >= 30_000) {
                             show()
@@ -141,14 +147,21 @@ internal class MeshSession(
         when (event) {
             is TransportEvent.PeerReady -> submit {
                 ready.add(event.peer)
+                readyFacts[event.peer] = event
                 transmit(event.peer, Hello(vault.endpoint.identity, relay))
                 greetings.remove(event.peer)?.let { greet(event.peer, it) }
             }
             is TransportEvent.PeerLost -> submit {
                 ready.remove(event.peer)
                 greetings.remove(event.peer)
+                readyFacts.remove(event.peer)
+                facts.remove(event.peer)?.let {
+                    lost[it.node] = it.copy(seenAt = SystemClock.elapsedRealtime())
+                    if (lost.size > 16) lost.remove(lost.keys.first())
+                }
                 peers.remove(event.peer)?.let {
                     router.disconnected(it.node)
+                    sharing.topology.disconnected(it.node)
                     nextSend.remove(it.node)
                 }
             }
@@ -163,6 +176,10 @@ internal class MeshSession(
         }
         // Each connection is a new encounter. Lifetime attempts and cooldown remain keyed by routing ID.
         peers[handle] = Neighbor(hello.node, UUID.randomUUID(), hello.relay)
+        val event = readyFacts[handle]
+        facts[handle] = MeshLink(hello.node, hello.relay, event?.rssi,
+            event?.role == LinkRole.CENTRAL, SystemClock.elapsedRealtime())
+        lost.remove(hello.node)
         LabConsole.note("Mesh ready · link ${handle.value} · relay ${if (hello.relay) "on" else "off"}")
     }
 
@@ -178,6 +195,12 @@ internal class MeshSession(
             return@submit
         }
         val peer = peers[handle] ?: return@submit
+        if (frame is Report) {
+            val forward = sharing.receive(peer.node, frame.bytes, System.currentTimeMillis(),
+                SystemClock.elapsedRealtime())
+            if (forward != null) for (other in peers.keys.filter { it != handle }) offer(other, forward)
+            return@submit
+        }
         val duplicate = frame is Transfer && router.hasSeen(frame.envelope.header.id)
         val reply = router.receive(peer.node, frame)
         if (frame is Transfer) {
@@ -198,6 +221,18 @@ internal class MeshSession(
             }
         }
         if (reply != null) transmit(handle, reply)
+    }
+
+    /** Reports are best effort: a busy link skips one and no message retry budget is touched. */
+    private suspend fun offer(handle: PeerHandle, report: ByteArray) {
+        val bytes = MeshWire.encode(Report(report))
+        withContext(Dispatchers.Main) { send(handle, bytes) }
+    }
+
+    private suspend fun shareTopology() {
+        val report = sharing.due(facts.values.toList(), relay, System.currentTimeMillis(),
+            SystemClock.elapsedRealtime()) ?: return
+        for (handle in peers.keys.toList()) offer(handle, report)
     }
 
     private suspend fun schedule() {
@@ -244,8 +279,11 @@ internal class MeshSession(
             }
             "${row.id.tag()} · $status"
         }
+        val now = SystemClock.elapsedRealtime()
+        lost.values.removeAll { now - it.seenAt >= Topology.FORGET }
         view.value = workspace.view(peers.values.map { it.node }.toSet(), router.activeTransfers,
-            peers.values.map { MeshLink(it.node, it.relay) }, summary, recent)
+            facts.values.toList(), summary, recent,
+            NetworkState(lost.values.toList(), sharing.topology.snapshot(now), sharing.ownAlias, now))
         MeshStorage.last.value = view.value
     }
 }

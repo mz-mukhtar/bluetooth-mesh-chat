@@ -16,6 +16,14 @@ private class Bucket(private val burst: Int, private val interval: Long, now: Lo
 }
 
 data class Neighbor(val node: Id, val session: UUID, val relay: Boolean)
+
+/** Local evidence of what this phone did with an envelope. Called after the matching durable commit. */
+interface RouterObserver {
+    fun sent(entry: Entry, peer: Id, direct: Boolean) {}
+    fun accepted(entry: Entry, peer: Id) {}
+    fun stored(entry: Entry, peer: Id, hops: Int) {}
+    fun delivered(original: Entry, peer: Id, receiptHops: Int) {}
+}
 data class Send(val to: Id, val frame: MeshFrame)
 
 /** Call on a single worker. Pass wall time and elapsed realtime to tick before each event. */
@@ -25,6 +33,7 @@ class Router(
     val relay: Boolean,
     private val fresh: () -> Id = { Id.fresh() },
 ) {
+    var observer: RouterObserver = object : RouterObserver {}
     private val rows = linkedMapOf<Id, Entry>()
     val entries get() = rows.values.toList()
     val activeTransfers: Set<Id> get() = flights.values.mapTo(mutableSetOf()) { it.id }
@@ -138,6 +147,7 @@ class Router(
     /** Only call after the link's mesh greeting. Transport write callbacks never enter this method. */
     fun receive(peer: Id, frame: MeshFrame): MeshFrame? = when (frame) {
         is Hello -> null
+        is Report -> null
         is Offer -> {
             if (!allowControl(peer)) null else {
                 val known = rows[frame.id]
@@ -160,6 +170,7 @@ class Router(
                 val attempt = row.attempts.getValue(peer).copy(accepted = true, retryAt = now + Limits.TIMEOUT)
                 commit(listOf(row.copy(attempts = row.attempts + (peer to attempt))))
                 flights.remove(peer)
+                observer.accepted(row, peer)
             }
             null
         }
@@ -201,6 +212,7 @@ class Router(
         if (!local) {
             if (!space(Box.RELAY)) return false
             commit(listOf(row))
+            observer.stored(row, peer, frame.hops)
             return true
         }
         val data = endpoint.open(value) ?: return false
@@ -212,6 +224,7 @@ class Router(
                 check(receipt.id != h.id)
                 commit(listOf(row.copy(history = Id(data)), receipt),
                     admission = endpoint.prepareAdmission(value))
+                observer.stored(row, peer, frame.hops)
             }
             Kind.RECEIPT -> {
                 if (data.size != 48) return false
@@ -221,6 +234,7 @@ class Router(
                     header.destination != h.origin || header.origin != h.destination ||
                     original.digest != Id(data.copyOfRange(16, 48))) return false
                 commit(listOf(original.copy(delivered = true), row.tombstone()))
+                observer.delivered(original, peer, frame.hops)
             }
         }
         return true
@@ -275,6 +289,7 @@ class Router(
                     val attempt = attempt(row, peer, direct) ?: continue
                     commit(listOf(row.copy(attempts = row.attempts + (peer.node to attempt))))
                     flights[peer.node] = Flight(row.id, now + Limits.TIMEOUT, !direct)
+                    observer.sent(row, peer.node, direct)
                     return Send(peer.node, if (direct) transfer(row) else Offer(row.id, row.digest, row.hops + 1))
                 }
             }

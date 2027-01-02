@@ -41,7 +41,7 @@ internal object LabWire {
 
     fun encode(frame: LabFrame): ByteArray = when (frame) {
         is LabFrame.Hello -> frame(1, 22).apply {
-            put(frame.profile.wire.toByte())
+            put(linkMode(frame.profile).toByte())
             putLong(frame.session.mostSignificantBits)
             putLong(frame.session.leastSignificantBits)
             putShort(MAX_FRAME.toShort())
@@ -61,6 +61,13 @@ internal object LabWire {
     private fun frame(type: Int, size: Int) = ByteBuffer.allocate(HEADER + size)
         .put(VERSION.toByte()).put(type.toByte()).putShort(size.toShort())
 
+    /**
+     * The greeting's mode byte. Secure links moved from 2 to 3 when 0.6 added new frame types, so a
+     * 0.5.0 phone and a 0.6 phone refuse the link instead of failing on an unknown frame later.
+     * The envelope format, and so every stored message, is unchanged.
+     */
+    private fun linkMode(profile: Profile) = if (profile == Profile.SECURE) 3 else profile.wire
+
     fun decode(bytes: ByteArray): LabFrame? {
         if (bytes.size !in HEADER..MAX_FRAME) return null
         val buffer = ByteBuffer.wrap(bytes)
@@ -71,7 +78,8 @@ internal object LabWire {
         return when (type) {
             1 -> {
                 if (size != 22) return null
-                val profile = Profile.entries.getOrNull(buffer.get().toInt()) ?: return null
+                val mode = buffer.get().toInt()
+                val profile = Profile.entries.firstOrNull { linkMode(it) == mode } ?: return null
                 val session = UUID(buffer.long, buffer.long)
                 if (buffer.short.toInt() != MAX_FRAME || buffer.get().toInt() != BOTH_ROLES) return null
                 val maxValue = buffer.short.toInt()

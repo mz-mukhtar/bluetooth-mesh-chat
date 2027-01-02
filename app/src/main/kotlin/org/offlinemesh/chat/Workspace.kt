@@ -3,8 +3,6 @@ package org.offlinemesh.chat
 import android.os.SystemClock
 import org.offlinemesh.core.*
 
-internal data class MeshLink(val node: Id, val relay: Boolean)
-
 internal data class MeshView(
     val self: Contact,
     val selfName: String,
@@ -20,10 +18,23 @@ internal data class MeshView(
     val pending: Int = 0,
     /** Unread messages by conversation route. */
     val unread: Map<String, Int> = emptyMap(),
+    val traces: Map<Id, Trace> = emptyMap(),
+    val network: NetworkState = NetworkState(),
 ) {
     val contacts get() = people.filter { it.saved }.sortedBy { it.display.lowercase() }
     fun person(id: Id) = people.firstOrNull { it.id == id }
 }
+
+/** Network observations of the running session. Empty while the mesh is stopped. */
+internal data class NetworkState(
+    val lost: List<MeshLink> = emptyList(),
+    val reporters: List<Reporter> = emptyList(),
+    val ownAlias: Id? = null,
+    val observedAt: Long = 0,
+    /** Envelopes this phone handed onward for others since the mesh started. */
+    val forwarded: Int = 0,
+    val relayStored: Int = 0,
+)
 
 internal data class ConversationItem(
     val id: Id,
@@ -92,7 +103,7 @@ internal fun stoppedView(view: MeshView): MeshView = view.copy(
             else -> null
         })
     },
-    neighbors = 0, summary = "Mesh stopped", recent = emptyList(), links = emptyList(),
+    neighbors = 0, summary = "Mesh stopped", recent = emptyList(), links = emptyList(), network = NetworkState(),
 )
 
 internal fun conversationRows(live: List<Entry>, archived: List<Entry>): List<Entry> {
@@ -135,6 +146,7 @@ internal class Workspace(
 ) {
     val journal = SqlJournal(db, vault.protection)
     val router = Router(vault.endpoint, journal, relay)
+    val traces = Traces(vault.records, wall).also { router.observer = it }
     private val book get() = vault.book
     private val endpoint get() = vault.endpoint
 
@@ -204,12 +216,13 @@ internal class Workspace(
     fun clearHistory() = atomically {
         router.clearLocalHistory()
         vault.inbox.clear()
+        traces.clear()
     }
 
     /** [connected] is null while the mesh is stopped. */
     fun view(
         connected: Set<Id>?, active: Set<Id> = emptySet(), links: List<MeshLink> = emptyList(),
-        summary: String = "Mesh stopped", recent: List<String> = emptyList(),
+        summary: String = "Mesh stopped", recent: List<String> = emptyList(), network: NetworkState = NetworkState(),
     ): MeshView {
         val rows = router.entries
         val history = conversationRows(rows, journal.history(Limits.HISTORY))
@@ -218,7 +231,8 @@ internal class Workspace(
             conversationItems(history, endpoint.identity, wall(), active, connected),
             links.size, summary, recent, endpoint.unsaved, links,
             rows.count { it.box == Box.OUT && it.pending && it.envelope?.header?.kind == Kind.TEXT },
-            vault.inbox.counts(),
+            vault.inbox.counts(), traces.all(),
+            network.copy(forwarded = traces.forwarded, relayStored = rows.count { it.box == Box.RELAY }),
         )
     }
 }

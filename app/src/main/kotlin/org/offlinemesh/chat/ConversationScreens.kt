@@ -125,7 +125,7 @@ internal fun ChatsScreen(ui: Ui, controls: MeshControls, start: () -> Unit) {
 @Composable
 internal fun MessageList(
     messages: List<ConversationItem>, empty: String, modifier: Modifier,
-    footer: @Composable (ConversationItem) -> Unit = {},
+    open: (ConversationItem) -> Unit, footer: @Composable (ConversationItem) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val list = rememberLazyListState()
@@ -142,7 +142,8 @@ internal fun MessageList(
             Column(Modifier.fillMaxWidth().padding(start = if (message.outgoing) 40.dp else 0.dp,
                 end = if (message.outgoing) 0.dp else 40.dp),
                 horizontalAlignment = if (message.outgoing) Alignment.End else Alignment.Start) {
-                Surface(shape = RoundedCornerShape(18.dp, 18.dp,
+                Surface(Modifier.clickable(onClickLabel = "Message info") { open(message) },
+                    shape = RoundedCornerShape(18.dp, 18.dp,
                     if (message.outgoing) 4.dp else 18.dp, if (message.outgoing) 18.dp else 4.dp),
                     color = if (message.outgoing) colors.primaryContainer else colors.surfaceVariant) {
                     Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -205,7 +206,8 @@ internal fun ConversationScreen(ui: Ui, id: Id) {
     val messages = view.messages.filter { it.contact == id }
     Column(Modifier.imePadding().fillMaxSize()) {
         if (request != null && person?.saved != true) RequestCard(ui, request)
-        MessageList(messages, "No messages yet", Modifier.weight(1f))
+        MessageList(messages, "No messages yet", Modifier.weight(1f),
+            { ui.nav.push("info/${stableItemKey(it.id)}") })
         val note = Modifier.padding(16.dp)
         when {
             person?.blocked == true -> Row(note, verticalAlignment = Alignment.CenterVertically) {
