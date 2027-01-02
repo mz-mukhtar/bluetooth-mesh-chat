@@ -1,7 +1,7 @@
 # Progress and agent handoff
 
 Baseline date: 2026-12-31
-Active phase: Phase 5.1 controlled alpha polish — implementation and review in progress; Phase 1–5 physical and owner gates pending.
+Active phase: owner-authorized 0.6.0-alpha sprint (D41) — implementation and host verification complete; phone tests and independent review pending. Phase 1–5 physical and owner gates remain pending.
 
 Repository branch status: `main` contains the linear Phase 0–5 history. Phase 5.1 is being prepared from the uncommitted `message-requests` working tree before consolidation into `main`. Earlier phase checkpoints remain reachable by commit hash; branch consolidation does not change acceptance results.
 
@@ -162,3 +162,12 @@ Organizer check: run `python3 scripts/check_repository.py`. This verifies file p
 - Milestone E (D47, R25): public channels as designed in [public channels](PUBLIC_CHANNELS.md). Reading the uncommitted code before testing found four defects, all corrected: a late joiner on an open link never received earlier posts; the first-post confirmation left an error on screen; names were capped at 64 bytes instead of 128; a post's unread entry was not committed with the post.
 - Automated: `./gradlew :mesh-core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` with SDK `~/Android/Sdk` passed 175 tests, 0 failures, 0 skipped; lint 0 errors, 7 warnings. `python3 scripts/check_repository.py` passed. Host coverage for T65–T67; the screens and Bluetooth path were not exercised.
 - Not run: T68 and all other phone tests. No independent review of A–E. Next: Milestone F. No gate accepted.
+
+## 0.6.0-alpha Milestone F handoff, 2027-01-02
+
+- Git: branch `sprint-0.6`, not merged, not pushed. Integrated audit and version at `ac0c3ca`.
+- Audit (D48): fixed a full outbox blocking all incoming messages, "Queued" shown for messages that would never be sent, a refused block clearing history in memory, and a join ignoring a newer publisher list. Unfixed findings are in the [risk register](RISKS_AND_OPEN_QUESTIONS.md).
+- Automated: 178 tests passed, lint 0 errors, clean-clone build reproduced. APK hash and signer in [the sprint record](../tests/evidence/sprint-0.6-host.md).
+- Not run: installation and every phone test (T55, T59, T64, T68, upgrade from 0.5.0 on a device), screenshots, independent review.
+- Next: owner authorizes installs on A, B and C; run T59 first, then T64 and T68; get an independent review before any push or publication.
+- Gate state: implementation complete and automated pass; physical evidence not run; no gate accepted.
