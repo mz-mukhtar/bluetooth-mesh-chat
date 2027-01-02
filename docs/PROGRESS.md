@@ -171,3 +171,12 @@ Organizer check: run `python3 scripts/check_repository.py`. This verifies file p
 - Not run: installation and every phone test (T55, T59, T64, T68, upgrade from 0.5.0 on a device), screenshots, independent review.
 - Next: owner authorizes installs on A, B and C; run T59 first, then T64 and T68; get an independent review before any push or publication.
 - Gate state: implementation complete and automated pass; physical evidence not run; no gate accepted.
+
+## 0.6.0-alpha verification, review and single-phone test, 2027-01-02
+
+- Owner-requested audit. Two separate read-only agent reviewers reviewed `852c212`; findings and status in [the review record](../tests/evidence/phase-06-independent-review.md). Decisions D49–D52.
+- Load simulation found two capacity defects and one regression in this session's own fix; all corrected with tests.
+- One phone (SM-S938B) upgraded in place from 0.5.0 and tested: [device record](../tests/evidence/phase-06-single-device-validation.md).
+- Load runs finished so far: 1,000 messages on 2, 5 and 25 simulated phones. Scaling to 100, lossy and changing links and 10,000 messages are not yet recorded.
+- The owner asked for the branch to be pushed and merged into `main` on 2027-01-02. No release or tag. No phase gate accepted. Corrections after the review are not re-reviewed.
+- Next: two and three phone tests (T59, T64, T68), locked screen, second review.

@@ -9,7 +9,7 @@ For consenting friends to try with non-sensitive messages on Android 12 or newer
 - **Mesh view:** observed, reported and stale links, and per-message route records. Sharing network reports is optional and off by default.
 - **Private groups:** up to 8 people, encrypted separately for each member, with per-person delivery state.
 - **Public channels:** announcements or open discussion, joined by code. Anyone taking part can read them. Carrying channels you have not joined is off by default.
-- **Fixes:** a full outbox no longer blocks incoming messages; messages to removed or blocked contacts no longer claim to be waiting for a connection.
+- **Fixes:** phones and relays no longer stop after a few hundred messages in a day; a busy link no longer stalls; messages to removed or blocked contacts no longer claim to be waiting; a crafted message can no longer stop the mesh or crash a group screen; relay off now forwards nothing written by others.
 
 ## Before installing
 
@@ -21,6 +21,6 @@ For consenting friends to try with non-sensitive messages on Android 12 or newer
 
 - No Internet or location permission, account, server or SIM. Camera only for QR scanning.
 - No forward secrecy. Nearby participants can observe link and routing metadata.
-- The new screens, notifications, groups, channels and three-phone relay have host tests only. Nothing in this build has run on a phone yet.
+- One phone has installed it over 0.5.0 and passed screen, service and persistence checks. Linking, delivery, groups, channels between phones and relay have host tests only.
 - Delivery, range, background operation and battery use are not guaranteed.
 - No source license has been selected.

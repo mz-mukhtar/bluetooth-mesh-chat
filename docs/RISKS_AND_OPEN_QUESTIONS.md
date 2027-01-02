@@ -102,12 +102,18 @@ under T03–T08 before owner gate review.
 - Offers reveal channel IDs of stored items to direct neighbors. Repeated offers add a small idle traffic load; battery effect is not measured.
 - A phone that has not received a new publisher list keeps accepting posts from a removed publisher.
 
-## 0.6.0-alpha integrated audit residuals
+## 0.6.0-alpha residuals after review and load testing
 
-Found by reading the code; not corrected.
+Not corrected. The independent review and its status are in [the review record](../tests/evidence/phase-06-independent-review.md).
 
-- A notification already shown stays after leaving a channel or blocking its author; tapping it opens an empty or unavailable conversation.
-- A pending group copy to a member you blocked still shows as pending until it expires.
-- Edits made while the mesh is stopped reload all stored public items and verify their signatures again. With many channels this may be slow; not measured.
-- Every screen, notification and Bluetooth behavior added in 0.6 has host coverage only. Layout, large fonts, tablets, background reception and battery use are unverified.
-- No independent review of Milestones A–F has been performed.
+- Relay offers stop after three per connection (D36). A link that keeps losing frames without dropping can strand a message until it reconnects: in simulation at 30% frame loss, 14 of 20 arrived before reconnecting and 19 after.
+- One hostile neighbor can fill the 256 waiting relay slots for up to a day. Own messages are unaffected.
+- The replay ledger holds 4,096 records for 24 hours, so a phone receives at most about 2,000 messages a day.
+- The display history keeps the newest 512 messages in total, so a quiet conversation can leave the Chats list. The contact stays.
+- A group ID is not bound to its owner, and a declined invitation can reappear before the owner processes the decline.
+- A neighbor can probe whether you joined a channel whose ID it knows. Seen public items are not persisted, so a cleared post can return and notify again after a restart.
+- A pending group copy to a member you blocked shows as pending until it expires.
+- Rotating the screen during a send can send the message twice.
+- Edits made while the mesh is stopped reload and re-verify stored public items; the time is not measured.
+- One phone has been tested. Linking, transfer, reception, locked-screen behavior, battery use, rotation and large fonts are unverified.
+- The corrections made after the independent review have not been reviewed again.

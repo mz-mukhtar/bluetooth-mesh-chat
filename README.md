@@ -19,7 +19,7 @@ Download the APK from this repository's GitHub Release. On your Android phone, o
 
 ## In development: 0.6.0-alpha
 
-The `sprint-0.6` source adds dynamic contacts with blocking, local notifications, network and route views, private groups and public channels. It is **not published and has not run on phones**; the download above is 0.5.0-alpha, and the two versions cannot connect to each other. See the [0.6.0-alpha notes](docs/RELEASE_NOTES_0.6.0-alpha.md). The sections below describe 0.5.0-alpha.
+The source on `main` adds dynamic contacts with blocking, local notifications, network and route views, private groups and public channels. It is **not published**, and only single-phone checks have been run; the download above is 0.5.0-alpha, and the two versions cannot connect to each other. See the [0.6.0-alpha notes](docs/RELEASE_NOTES_0.6.0-alpha.md). The sections below describe 0.5.0-alpha.
 
 ## Get started
 
