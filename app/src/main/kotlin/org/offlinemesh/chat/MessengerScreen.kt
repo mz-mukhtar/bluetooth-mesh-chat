@@ -151,6 +151,14 @@ internal fun MessengerScreen(
                         "add" -> AddContactScreen(ui, id)
                         "MyCard" -> MyCardScreen(ui)
                         "info" -> if (id != null) MessageInfoScreen(ui, id)
+                        "newgroup" -> NewGroupScreen(ui)
+                        "group" -> if (id != null) GroupScreen(ui, id)
+                        "groupinfo" -> if (id != null) GroupInfoScreen(ui, id)
+                        "ginfo" -> {
+                            val group = idFromKey(nav.argument.substringBefore(':'))
+                            val message = idFromKey(nav.argument.substringAfter(':'))
+                            if (group != null && message != null) GroupMessageScreen(ui, group, message)
+                        }
                         "About" -> AboutScreen(ui)
                         "Notices" -> NoticesScreen()
                         else -> diagnostics()
@@ -259,7 +267,15 @@ private fun header(ui: Ui): Header {
             }
         }
         "person" -> Header("Contact details")
-        "info" -> Header("Message info")
+        "info", "ginfo" -> Header("Message info")
+        "newgroup" -> Header("New private group")
+        "groupinfo" -> Header("Group information")
+        "group" -> {
+            val group = ui.view?.groups?.firstOrNull { it.group.id == id }?.group
+            if (id == null || group == null) Header("Group")
+            else Header(group.name, groupSubtitle(group), seed(id), action = "Details",
+                open = { nav.push("groupinfo/${stableItemKey(id)}") })
+        }
         "add" -> Header("Add contact")
         "MyCard" -> Header("My identity card")
         "About" -> Header("About Mesh Chat")

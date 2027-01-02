@@ -12,6 +12,10 @@ import java.util.Base64
 internal object Capacity {
     const val CONTACTS = 256
     const val BLOCKED = 256
+    /** Including the owner. The roster format carries up to 16. */
+    const val GROUP_MEMBERS = 8
+    const val GROUPS = 32
+    const val GROUP_MESSAGES = 500
     const val NAME_CHARS = 40
     const val NAME_BYTES = 128
 }

@@ -20,9 +20,35 @@ internal data class MeshView(
     val unread: Map<String, Int> = emptyMap(),
     val traces: Map<Id, Trace> = emptyMap(),
     val network: NetworkState = NetworkState(),
+    val groups: List<GroupView> = emptyList(),
 ) {
     val contacts get() = people.filter { it.saved }.sortedBy { it.display.lowercase() }
     fun person(id: Id) = people.firstOrNull { it.id == id }
+}
+
+internal data class CopyState(val to: Id, val envelope: Id, val state: String)
+
+internal data class GroupItem(
+    val id: Id, val sender: Id, val created: Long, val text: String, val outgoing: Boolean,
+    val status: String, val copies: List<CopyState>,
+)
+
+internal data class GroupView(val group: Group, val messages: List<GroupItem>)
+
+/** "Delivered to all" only when every recipient's own receipt was verified. */
+internal fun groupStatus(states: List<String>): String {
+    val total = states.size
+    val delivered = states.count { it == "Delivered" }
+    val failed = states.count { it == "Expired" || it == "Cancelled" || it == SPENT }
+    return when {
+        total == 0 -> "Received"
+        delivered == total -> "Delivered to all $total"
+        delivered == 0 && failed == 0 && states.all { it == "Queued" } -> "Queued for $total"
+        delivered == 0 && failed == 0 && states.any { it == "Sending" } -> "Sending to $total"
+        else -> "Delivered to $delivered of $total" +
+            (if (total - delivered - failed > 0) " · ${total - delivered - failed} pending" else "") +
+            (if (failed > 0) " · $failed failed or expired" else "")
+    }
 }
 
 /** Network observations of the running session. Empty while the mesh is stopped. */
@@ -46,6 +72,8 @@ internal data class ConversationItem(
     val restingState: String,
     /** Why an outgoing text has not been delivered yet, using only what this device knows. */
     val note: String? = null,
+    /** Who wrote an incoming group message. */
+    val sender: String? = null,
 )
 
 internal const val SPENT = "Retries spent"
@@ -146,9 +174,23 @@ internal class Workspace(
 ) {
     val journal = SqlJournal(db, vault.protection)
     val router = Router(vault.endpoint, journal, relay)
-    val traces = Traces(vault.records, wall).also { router.observer = it }
+    val traces = Traces(vault.records, wall)
+    private val groups get() = vault.groups
     private val book get() = vault.book
     private val endpoint get() = vault.endpoint
+
+    init {
+        router.observer = object : RouterObserver by traces {
+            override fun delivered(original: Entry, peer: Id, receiptHops: Int) {
+                traces.delivered(original, peer, receiptHops)
+                groups.delivered(original.id)
+            }
+
+            override fun sent(entry: Entry, peer: Id, direct: Boolean) = traces.sent(entry, peer, direct)
+            override fun accepted(entry: Entry, peer: Id) = traces.accepted(entry, peer)
+            override fun stored(entry: Entry, peer: Id, hops: Int) = traces.stored(entry, peer, hops)
+        }
+    }
 
     fun tick() = router.tick(wall(), elapsed())
 
@@ -179,6 +221,132 @@ internal class Workspace(
         val id = router.enqueue(destination, checkNotNull(checked.bytes))
         LabConsole.note("Queued ${id.tag()}")
         return id
+    }
+
+    private fun advertised(person: Person) = person.advertised
+
+    private fun selectable(id: Id): Person {
+        val person = book[id]
+        if (person?.saved != true || person.blocked) throw Refused("Choose verified, unblocked contacts")
+        return person
+    }
+
+    fun createGroup(name: String, members: List<Id>): Id = atomically {
+        groups.create(name, endpoint.ownName, members.distinct().map { id ->
+            selectable(id).let { it.contact to advertised(it) }
+        }).id
+    }.also { flushGroups() }
+
+    private fun <T> membership(action: GroupBook.() -> T): T = atomically { groups.action() }.also { flushGroups() }
+
+    fun addMember(group: Id, contact: Id) = membership {
+        val person = selectable(contact)
+        add(group, person.contact, advertised(person))
+    }
+    fun removeMember(group: Id, member: Id) = membership { remove(group, member) }
+    fun renameGroup(group: Id, name: String) = membership { rename(group, name) }
+    fun closeGroup(group: Id) = membership { close(group) }
+    fun resendGroup(group: Id) = membership { resend(group) }
+    fun acceptGroup(group: Id) = membership {
+        accept(group)
+        vault.inbox.markRead("group/${stableItemKey(group)}")
+    }
+    fun leaveGroup(group: Id) = membership {
+        leave(group)
+        vault.inbox.markRead("group/${stableItemKey(group)}")
+    }
+    fun muteGroup(group: Id, muted: Boolean) = membership { mute(group, muted) }
+    fun deleteGroup(group: Id) = membership {
+        delete(group)
+        vault.inbox.markRead("group/${stableItemKey(group)}")
+    }
+
+    /** One logical message, one encrypted copy per joined recipient, stored for all or none. */
+    fun sendGroup(groupId: Id, draft: String): Id {
+        val checked = DevelopmentMessagePolicy.validate(draft)
+        if (!checked.valid) throw Refused(checkNotNull(checked.error))
+        val group = groups[groupId] ?: throw Refused("That group is no longer on this phone")
+        if (group.closed || group.status != Membership.JOINED) throw Refused("You are not in this group")
+        val recipients = group.members.filter {
+            it.joined && it.id != endpoint.identity && it.id !in endpoint.blocked
+        }
+        if (recipients.isEmpty()) throw Refused("No one else has joined yet")
+        tick()
+        if (!router.clockReady) throw Refused("Device clock changed · correct time before sending")
+        if (!router.room(recipients.size)) throw Refused("Outbox full · try later")
+        val content = GroupContent.Message(group.id, group.revision, Id.fresh(), wall(), draft)
+        atomically {
+            val copies = recipients.map { Copy(it.id, router.enqueueControl(it.id, content.encode())) }
+            groups.addOutgoing(GroupMessage(group.id, content.id, endpoint.identity, content.created, draft, copies))
+        }
+        return content.id
+    }
+
+    /**
+     * Queue membership notices that are due and stop copies to people who are out. The due list is
+     * stored, so a full queue or a restart only delays a notice.
+     */
+    fun flushGroups() {
+        val due = groups.groups.any { it.announce.isNotEmpty() || it.answer }
+        if (due) tick()
+        if (due && router.clockReady) for (current in groups.groups) {
+            for (target in current.announce) {
+                val group = checkNotNull(groups[current.id])
+                if (target in endpoint.blocked || endpoint.member(target) == null && book[target]?.saved != true) {
+                    groups.save(group.copy(announce = group.announce - target))
+                    continue
+                }
+                if (!router.room(1)) break
+                atomically {
+                    group.sent[target]?.let { router.cancel(listOf(it)) }
+                    val roster = GroupContent.Roster(group.id, group.revision, group.closed, group.name, group.members)
+                    val envelope = router.enqueueControl(target, roster.encode())
+                    groups.save(group.copy(announce = group.announce - target, sent = group.sent + (target to envelope)))
+                }
+            }
+            val group = checkNotNull(groups[current.id])
+            if (group.answer && router.room(1) && endpoint.pinned(group.owner)) {
+                atomically {
+                    val answer = GroupContent.Answer(group.id, group.revision, group.status == Membership.JOINED)
+                    router.enqueueControl(group.owner, answer.encode())
+                    groups.save(group.copy(answer = false))
+                }
+            }
+        }
+        cancelOutsiders()
+    }
+
+    private fun cancelOutsiders() {
+        val stale = groups.messages.flatMap { message ->
+            val group = groups[message.group]
+            message.copies.filter { copy ->
+                !copy.delivered && (group == null || group.closed || group.status != Membership.JOINED ||
+                    group.member(copy.to) == null)
+            }.map { it.envelope }
+        }
+        if (stale.isNotEmpty()) router.cancel(stale)
+    }
+
+    private fun groupViews(active: Set<Id>): List<GroupView> {
+        val rows = router.entries.associateBy { it.id }
+        val now = wall()
+        val messages = groups.messages.groupBy { it.group }
+        return groups.groups.map { group ->
+            GroupView(group, messages[group.id].orEmpty().sortedBy { it.created }.map { message ->
+                val outgoing = message.sender == endpoint.identity
+                val copies = message.copies.map { copy ->
+                    val row = rows[copy.envelope]
+                    CopyState(copy.to, copy.envelope, when {
+                        copy.delivered || row?.delivered == true -> "Delivered"
+                        group.member(copy.to) == null -> "Cancelled"
+                        row == null -> "Expired"
+                        else -> messageState(row, now, active)
+                    })
+                }
+                GroupItem(message.id, message.sender, message.created, message.text, outgoing,
+                    if (outgoing) groupStatus(copies.map { it.state }) else "Received", copies)
+            })
+        }
     }
 
     fun addContact(scanned: Scanned, alias: String, replacing: Id? = null): Person = atomically {
@@ -217,6 +385,7 @@ internal class Workspace(
         router.clearLocalHistory()
         vault.inbox.clear()
         traces.clear()
+        groups.clearMessages()
     }
 
     /** [connected] is null while the mesh is stopped. */
@@ -233,6 +402,7 @@ internal class Workspace(
             rows.count { it.box == Box.OUT && it.pending && it.envelope?.header?.kind == Kind.TEXT },
             vault.inbox.counts(), traces.all(),
             network.copy(forwarded = traces.forwarded, relayStored = rows.count { it.box == Box.RELAY }),
+            groupViews(active),
         )
     }
 }

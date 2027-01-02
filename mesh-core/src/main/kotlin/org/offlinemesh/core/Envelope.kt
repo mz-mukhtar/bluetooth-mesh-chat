@@ -16,6 +16,10 @@ object Limits {
     const val DIRECT_TRIES = 32
     const val TIMEOUT = 30_000L
     const val TEXT = 1024
+    /** Largest structured (non-text) body. Fits the 2048-byte envelope body with its headers. */
+    const val STRUCTURED = 1792
+    /** Leading payload byte for structured content. It never occurs in UTF-8 text. */
+    const val MARK: Byte = -1
     /** Newest endpoint messages kept for display. */
     const val HISTORY = 512
 }
@@ -93,6 +97,9 @@ class Envelope(val header: Header, val body: Id, val signature: Id) {
     }
 }
 
+/** An opened body. [history] is null for structured content, which is not a private text. */
+class Opened(val data: ByteArray, val history: ByteArray?)
+
 /** Only the local endpoint can open a body. Relay policy never calls open. */
 interface Endpoint {
     val identity: Id
@@ -103,7 +110,7 @@ interface Endpoint {
     /** Stage admission metadata without changing durable or in-memory state. */
     fun prepareAdmission(envelope: Envelope): Admission? = null
     fun seal(header: Header, payload: ByteArray): Envelope
-    fun open(envelope: Envelope): ByteArray?
+    fun open(envelope: Envelope): Opened?
 }
 
 /** Persist in the inbox transaction, then publish to endpoint memory after commit. */

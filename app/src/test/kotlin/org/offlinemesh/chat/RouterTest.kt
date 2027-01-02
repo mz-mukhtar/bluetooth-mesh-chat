@@ -31,7 +31,7 @@ internal class LabNode(number: Int) : Endpoint {
     override val profile = Profile.MESH_LAB
     override fun pinned(destination: Id) = true
     override fun seal(header: Header, payload: ByteArray) = Envelope(header, Id(payload), Id(byteArrayOf()))
-    override fun open(envelope: Envelope) = envelope.body.bytes()
+    override fun open(envelope: Envelope) = envelope.body.bytes().let { Opened(it, it) }
 }
 
 internal class Network(val nodes: List<Endpoint> = List(5, ::LabNode)) {

@@ -80,6 +80,7 @@ internal class MeshSession(
                         workspace.tick()
                         val expired = live - router.entries.count { it.pending }
                         if (expired > 0) LabConsole.note("Expired $expired queued envelopes")
+                        workspace.flushGroups()
                         schedule()
                         shareTopology()
                         val present = SystemClock.elapsedRealtime()

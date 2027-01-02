@@ -2,6 +2,8 @@ package org.offlinemesh.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -73,9 +75,10 @@ internal fun MeshStatus(ui: Ui, controls: MeshControls, start: () -> Unit) {
     }
 }
 
-private class Thread(val id: Id, val name: String, val latest: ConversationItem?, val status: String?) {
-    val route get() = "chat/${stableItemKey(id)}"
-}
+private class Thread(
+    val route: String, val id: Id, val name: String, val preview: String, val created: Long?,
+    val status: String?, val kind: String,
+)
 
 @Composable
 internal fun ChatsScreen(ui: Ui, controls: MeshControls, start: () -> Unit) {
@@ -85,25 +88,39 @@ internal fun ChatsScreen(ui: Ui, controls: MeshControls, start: () -> Unit) {
         if (view == null) emptyList() else {
             val latest = view.messages.sortedByDescending { it.created }.distinctBy { it.contact }
             val requests = view.unsaved.map { request ->
-                Thread(request.contact.id, request.display, latest.firstOrNull { it.contact == request.contact.id },
-                    "Message request · ${request.count} of ${SecureEndpoint.MESSAGES}")
+                val last = latest.firstOrNull { it.contact == request.contact.id }
+                Thread("chat/${stableItemKey(request.contact.id)}", request.contact.id, request.display,
+                    last?.text ?: "New sender", last?.created,
+                    "Message request · ${request.count} of ${SecureEndpoint.MESSAGES}", "Private")
             }
             val waiting = view.unsaved.mapTo(HashSet()) { it.contact.id }
-            requests + latest.filter { it.contact !in waiting }.map { item ->
+            val groups = view.groups.map { entry ->
+                val group = entry.group
+                val last = entry.messages.lastOrNull()
+                val preview = last?.let { "${view.memberName(group, it.sender)}: ${it.text}" } ?: groupSubtitle(group)
+                Thread(group.route, group.id, group.name, preview, last?.created,
+                    if (group.status == Membership.INVITED) "Group invitation" else "Private group", "Groups")
+            }
+            val private = latest.filter { it.contact !in waiting }.map { item ->
                 val person = view.person(item.contact)
                 val name = person?.display ?: "Removed contact ${Names.short(item.contact)}"
-                Thread(item.contact, name, item, when {
+                Thread("chat/${stableItemKey(item.contact)}", item.contact, name, item.text, item.created, when {
                     person?.blocked == true -> "Blocked"
                     item.outgoing -> item.state
-                    else -> null
-                })
+                    person?.saved == true -> "Verified contact"
+                    else -> "Not in your contacts"
+                }, "Private")
             }
+            requests + (private + groups).sortedByDescending { it.created ?: Long.MAX_VALUE }
         }
     }
-    val shown = threads.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    var filter by rememberSaveable { mutableStateOf("All") }
+    val shown = threads.filter {
+        (filter == "All" || it.kind == filter) && it.name.contains(query.trim(), ignoreCase = true)
+    }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            if (view != null && view.contacts.isEmpty() && view.messages.isEmpty()) {
+            if (view != null && view.contacts.isEmpty() && view.messages.isEmpty() && view.groups.isEmpty()) {
                 Text("Offline Bluetooth messaging", style = MaterialTheme.typography.titleLarge)
                 Text("Add someone by scanning their QR code, then start the mesh. No internet or SIM is used.")
             }
@@ -112,12 +129,23 @@ internal fun ChatsScreen(ui: Ui, controls: MeshControls, start: () -> Unit) {
         item {
             OutlinedTextField(query, { query = it.take(40) }, Modifier.fillMaxWidth(),
                 label = { Text("Search chats") }, singleLine = true)
-            TextButton({ ui.nav.tab("Contacts") }) { Text("New conversation · choose a contact") }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (option in listOf("All", "Private", "Groups")) {
+                    FilterChip(filter == option, { filter = option }, { Text(option) })
+                }
+            }
+            when (filter) {
+                "Groups" -> TextButton({ ui.nav.push("newgroup") }) { Text("New group") }
+                else -> Row {
+                    TextButton({ ui.nav.tab("Contacts") }) { Text("New conversation") }
+                    TextButton({ ui.nav.push("newgroup") }) { Text("New group") }
+                }
+            }
         }
         if (shown.isEmpty()) item { Text("No conversations yet") }
-        items(shown, key = { stableItemKey(it.id) }) { thread ->
-            ChatRow(thread.name, seed(thread.id), thread.latest?.text ?: "New sender", thread.status,
-                thread.latest?.created, view?.unread?.get(thread.route) ?: 0) { ui.nav.chat(thread.id) }
+        items(shown, key = { it.route }) { thread ->
+            ChatRow(thread.name, seed(thread.id), thread.preview, thread.status,
+                thread.created, view?.unread?.get(thread.route) ?: 0) { ui.nav.push(thread.route) }
         }
     }
 }
@@ -147,13 +175,18 @@ internal fun MessageList(
                     if (message.outgoing) 4.dp else 18.dp, if (message.outgoing) 18.dp else 4.dp),
                     color = if (message.outgoing) colors.primaryContainer else colors.surfaceVariant) {
                     Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        message.sender?.let {
+                            Text(it, style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                        }
                         Text(message.text, style = MaterialTheme.typography.bodyLarge)
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(Modifier.size(8.dp).background(when (message.state) {
-                                "Delivered", "Received" -> colors.primary
-                                "Failed", "Expired", SPENT -> colors.error
-                                "Forwarded", "Sending" -> colors.secondary
+                            Box(Modifier.size(8.dp).background(when {
+                                message.state == "Delivered" || message.state == "Received" ||
+                                    message.state.startsWith("Delivered to all") -> colors.primary
+                                "expired" in message.state || message.state == "Expired" ||
+                                    message.state == SPENT -> colors.error
+                                message.state == "Forwarded" || message.state == "Sending" -> colors.secondary
                                 else -> colors.tertiary
                             }, CircleShape))
                             Text("${time(message.created)} · ${message.state}",

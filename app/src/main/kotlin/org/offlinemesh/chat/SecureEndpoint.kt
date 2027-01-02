@@ -93,11 +93,14 @@ internal data class Unsaved(val contact: Contact, val count: Int, val name: Stri
 internal class Opening(
     val envelope: Id, val sender: Contact, val unsaved: Boolean,
     val name: String, val revision: Int, val data: ByteArray,
+    /** Group content rather than a private text. */
+    val structured: Boolean,
 )
 
 private const val INTRODUCED = 0x80
+private const val STRUCTURED = 0x40
 private const val PROFILE = 0x20
-private const val FLAGS = INTRODUCED or PROFILE
+private const val FLAGS = INTRODUCED or STRUCTURED or PROFILE
 
 internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) : Endpoint {
     val self = Contact.local(decryption, signing)
@@ -117,6 +120,10 @@ internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) :
     /** Extra durable effects of an accepted message, committed with the inbox row. */
     var onAdmit: (Opening) -> Admission? = { null }
     private var opening: Opening? = null
+    /** Public keys of people this phone shares a group with. They need not be contacts. */
+    var member: (Id) -> Contact? = { null }
+    /** Whether the current group state permits this content from this sender. */
+    var permits: (sender: Contact, saved: Boolean, content: ByteArray) -> Boolean = { _, _, _ -> false }
 
     private fun slotOf(id: Id) = requests.indexOfFirst { it?.contact?.id == id }
 
@@ -140,51 +147,58 @@ internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) :
 
     fun card() = IdentityCard.encode(self, ownRevision, ownName, sign)
 
-    override fun pinned(destination: Id) = destination !in blocked && destination in trusted
+    private fun recipient(id: Id) = trusted[id] ?: member(id)
+
+    override fun pinned(destination: Id) = destination !in blocked && recipient(destination) != null
 
     override fun answerable(destination: Id) =
         destination !in blocked && (pinned(destination) || slotOf(destination) >= 0)
 
     override fun seal(header: Header, payload: ByteArray): Envelope {
         require(header.profile == profile && header.origin == identity)
-        // Texts go to saved contacts only. A receipt may also answer an unsaved sender.
-        val recipient = trusted[header.destination]?.takeIf { header.destination !in blocked }
+        // Texts go to saved contacts and group members only. A receipt may also answer an unsaved sender.
+        val recipient = recipient(header.destination)?.takeIf { header.destination !in blocked }
             ?: checkNotNull(
                 if (header.kind != Kind.RECEIPT || header.destination in blocked) null
                 else request(header.destination)?.contact
                     ?: opening?.sender?.takeIf { it.id == header.destination },
             )
-        require(if (header.kind == Kind.TEXT) payload.size in 1..Limits.TEXT else payload.size == 48)
+        val structured = header.kind == Kind.TEXT && payload.firstOrNull() == Limits.MARK
+        val content = if (structured) payload.copyOfRange(1, payload.size) else payload
+        val limit = if (structured) Limits.STRUCTURED else Limits.TEXT
+        require(if (header.kind == Kind.TEXT) content.size in 1..limit else content.size == 48)
         val plain = if (header.kind == Kind.TEXT) {
             val name = ownName.encodeToByteArray()
             val about = if (name.isEmpty()) byteArrayOf() else
                 ByteBuffer.allocate(5 + name.size).putInt(ownRevision).put(name.size.toByte()).put(name).array()
-            val flags = INTRODUCED or if (about.isEmpty()) 0 else PROFILE
-            byteArrayOf((flags or header.kind.ordinal).toByte()) + self.descriptor + about + payload
+            val flags = INTRODUCED or (if (about.isEmpty()) 0 else PROFILE) or (if (structured) STRUCTURED else 0)
+            byteArrayOf((flags or header.kind.ordinal).toByte()) + self.descriptor + about + content
         } else {
-            byteArrayOf(header.kind.ordinal.toByte()) + payload
+            byteArrayOf(header.kind.ordinal.toByte()) + content
         }
         val encrypted = recipient.encrypt.encrypt(plain, Suite.context(header))
         return Envelope(header, Id(encrypted), Id(sign.sign(Suite.signed(header, encrypted))))
     }
 
-    override fun open(envelope: Envelope): ByteArray? {
+    override fun open(envelope: Envelope): Opened? {
         opening = null
         val h = envelope.header
         if (h.profile != profile || h.destination != identity || h.origin in blocked) return null
         val saved = trusted[h.origin]
+        val known = saved ?: member(h.origin)
         return runCatching {
             val body = envelope.body.bytes()
             fun verify(sender: Contact) =
                 sender.verify.verify(envelope.signature.bytes(), Suite.signed(h, body))
             // A saved key is checked before decryption. An unsaved key is only known after it.
-            if (saved != null) verify(saved) else require(h.kind == Kind.TEXT)
+            if (known != null) verify(known) else require(h.kind == Kind.TEXT)
             val plain = decrypt.decrypt(body, Suite.context(h))
             require(plain.isNotEmpty())
             val first = plain[0].toInt() and 0xff
             require(first and FLAGS.inv() == h.kind.ordinal)
             var start = 1
-            var sender = saved
+            var sender = known
+            val structured = first and STRUCTURED != 0
             var name = ""
             var revision = 0
             if (first and INTRODUCED != 0) {
@@ -192,14 +206,17 @@ internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) :
                 val introduced = Contact.fromDescriptor(plain.copyOfRange(1, 1 + Contact.DESCRIPTOR))
                 require(introduced.id == h.origin)
                 start += Contact.DESCRIPTOR
-                if (saved == null) {
+                if (known == null) {
                     verify(introduced)
-                    val known = request(introduced.id)
-                    require(if (known != null) known.count < MESSAGES else requests.any { it == null })
                     sender = introduced
                 }
+                // Group content never creates a message request.
+                if (saved == null && !structured) {
+                    val request = request(introduced.id)
+                    require(if (request != null) request.count < MESSAGES else requests.any { it == null })
+                }
             } else {
-                require(saved != null && first and PROFILE == 0)
+                require(known != null && first and (PROFILE or STRUCTURED) == 0)
             }
             if (first and PROFILE != 0) {
                 val about = ByteBuffer.wrap(plain, start, plain.size - start)
@@ -210,12 +227,15 @@ internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) :
                 start = about.position()
             }
             val size = plain.size - start
-            require(if (h.kind == Kind.TEXT) size in 1..Limits.TEXT else size == 48)
+            val limit = if (structured) Limits.STRUCTURED else Limits.TEXT
+            require(if (h.kind == Kind.TEXT) size in 1..limit else size == 48)
             val data = plain.copyOfRange(start, plain.size)
+            if (structured) require(permits(checkNotNull(sender), saved != null, data))
             if (h.kind == Kind.TEXT) {
-                opening = Opening(h.id, checkNotNull(sender), saved == null, name, revision, data)
+                opening = Opening(h.id, checkNotNull(sender), saved == null && !structured,
+                    name, revision, data, structured)
             }
-            data
+            Opened(data, data.takeIf { h.kind == Kind.TEXT && !structured })
         }.getOrNull()
     }
 
@@ -276,6 +296,7 @@ internal class Vault(
     val records = Sealed(store, protection)
     val book = ContactBook(records, endpoint)
     val inbox = Inbox(records)
+    val groups = GroupBook(records, endpoint.self)
 
     private var signedCard: String? = null
     /** This identity's public card. Signed once per name revision. */
@@ -312,6 +333,8 @@ internal class Vault(
             write("unsaved$index", data)
         }
         endpoint.onAdmit = ::admit
+        endpoint.member = groups::peer
+        endpoint.permits = groups::permits
     }
 
     /**
@@ -336,11 +359,16 @@ internal class Vault(
     /** Effects of a new text that commit with it: a newer advertised name and an unread entry. */
     private fun admit(opened: Opening): Admission? {
         val person = book[opened.sender.id]
-        val rename = if (opened.unsaved || person == null || opened.revision <= person.revision) null
+        val rename = if (person?.saved != true || opened.revision <= person.revision) null
             else object : Admission {
                 override fun persist() = book.advertise(person.id, opened.name, opened.revision)
                 override fun committed() = Unit
             }
+        if (opened.structured) {
+            val change = groups.admission(opened.sender, opened.data, person?.display ?: opened.name)
+            val unread = change?.arrival?.let { inbox.arrival(opened.envelope, it) }
+            return Admission.all(listOfNotNull(rename, change?.admission, unread))
+        }
         val title = if (opened.unsaved) opened.name.ifEmpty { "Contact ${Names.short(opened.sender.id)}" }
             else checkNotNull(person).display
         val unread = inbox.arrival(opened.envelope, Arrival(

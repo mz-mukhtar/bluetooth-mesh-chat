@@ -119,7 +119,7 @@ class Router(
         check(header.id !in rows)
         val sealed = endpoint.seal(header, data)
         return Entry(header.id, sealed.digest, Box.OUT, now + life, now + life + Limits.SKEW,
-            sealed, history = if (kind == Kind.TEXT) Id(data) else null)
+            sealed, history = if (kind == Kind.TEXT && data[0] != Limits.MARK) Id(data) else null)
     }
 
     fun enqueue(destination: Id, text: ByteArray, life: Long = Limits.LIFE, links: Int = Limits.LINKS): Id {
@@ -130,6 +130,27 @@ class Router(
         val row = originate(destination, Kind.TEXT, text, life, links)
         commit(listOf(row))
         return row.id
+    }
+
+    /** Whether [count] more outgoing envelopes fit, so a fan-out can be stored for everyone or no one. */
+    fun room(count: Int) = rows.values.count { it.box == Box.OUT && it.pending } + count <= Limits.ROWS &&
+        rows.size + count <= Limits.SEEN
+
+    /** Queue structured content. It is delivered and receipted like a text but is not chat history. */
+    fun enqueueControl(destination: Id, content: ByteArray, life: Long = Limits.LIFE): Id {
+        require(content.size in 1..Limits.STRUCTURED)
+        check(clockReady)
+        check(room(1))
+        val row = originate(destination, Kind.TEXT, byteArrayOf(Limits.MARK) + content, life, Limits.LINKS)
+        commit(listOf(row))
+        return row.id
+    }
+
+    /** Stop sending envelopes that are still waiting, keeping their replay records. */
+    fun cancel(ids: Collection<Id>) {
+        val changed = ids.mapNotNull { rows[it] }.filter { it.box == Box.OUT && it.pending }.map { it.tombstone() }
+        if (changed.isNotEmpty()) commit(changed)
+        flights.entries.removeAll { it.value.id in ids }
     }
 
     private fun allow(peer: Id): Boolean {
@@ -215,14 +236,19 @@ class Router(
             observer.stored(row, peer, frame.hops)
             return true
         }
-        val data = endpoint.open(value) ?: return false
+        val opened = endpoint.open(value) ?: return false
+        val data = opened.data
         when (h.kind) {
             Kind.TEXT -> {
-                if (data.size !in 1..Limits.TEXT || rows.size + 2 > Limits.SEEN || !space(Box.IN) || !space(Box.OUT)) return false
-                if (runCatching { data.decodeToString(throwOnInvalidSequence = true) }.isFailure) return false
+                val text = opened.history
+                val limit = if (text == null) Limits.STRUCTURED else Limits.TEXT
+                if (data.size !in 1..limit || rows.size + 2 > Limits.SEEN || !space(Box.IN) || !space(Box.OUT)) return false
+                if (text != null && runCatching { text.decodeToString(throwOnInvalidSequence = true) }.isFailure) {
+                    return false
+                }
                 val receipt = originate(h.origin, Kind.RECEIPT, h.id.bytes() + value.digest.bytes(), Limits.LIFE, Limits.LINKS)
                 check(receipt.id != h.id)
-                commit(listOf(row.copy(history = Id(data)), receipt),
+                commit(listOf(row.copy(history = text?.let(::Id)), receipt),
                     admission = endpoint.prepareAdmission(value))
                 observer.stored(row, peer, frame.hops)
             }
