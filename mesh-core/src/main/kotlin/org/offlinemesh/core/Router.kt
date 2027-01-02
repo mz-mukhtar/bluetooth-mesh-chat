@@ -118,15 +118,21 @@ class Router(
         for (row in rows.values) {
             if (row.box != Box.RELAY) continue
             kept++
-            if (row.pending) waiting++
+            if (row.pending && !handedOff(row)) waiting++
         }
         return kept < Limits.RELAYED && waiting < Limits.ROWS
     }
 
     // Texts and receipts queue separately, so a full outbox never stops this phone acknowledging
-    // what it receives.
-    fun waiting(kind: Kind) =
-        rows.values.count { it.box == Box.OUT && it.pending && it.envelope?.header?.kind == kind }
+    // what it receives. A text waits until its receipt. A receipt sent by relay is never confirmed
+    // to us, so it stops holding queue space once any phone has taken it.
+    fun waiting(kind: Kind) = rows.values.count {
+        it.box == Box.OUT && it.pending && it.envelope?.header?.kind == kind &&
+            (kind == Kind.TEXT || !handedOff(it))
+    }
+
+    /** Some phone has durably accepted a copy. */
+    private fun handedOff(row: Entry) = row.attempts.values.any { it.accepted }
 
     private fun originate(destination: Id, kind: Kind, data: ByteArray, life: Long, links: Int): Entry {
         val header = Header(endpoint.profile, kind, fresh(), endpoint.identity, destination, now, life, links)
@@ -340,14 +346,16 @@ class Router(
     fun next(neighbors: List<Neighbor>, paused: Set<Id> = emptySet()): Send? {
         require(neighbors.size <= 4)
         val ready = neighbors.associateBy { it.node }
-        // Receipts first, since they free the other phone's queue. Then this phone's texts, those
-        // not yet accepted before those only awaiting a receipt, and carried envelopes last.
+        // Receipts first, since they free the other phone's queue, then this phone's texts. What some
+        // phone has already taken comes after what nobody has, and carried envelopes come last.
         val ordered = rows.values.filter { it.pending }.sortedBy { row ->
             val header = checkNotNull(row.envelope).header
+            val taken = if (header.kind == Kind.RECEIPT) handedOff(row)
+                else row.attempts[header.destination]?.accepted == true
             when {
-                row.box == Box.RELAY -> 3
+                row.box == Box.RELAY -> if (handedOff(row)) 4 else 3
+                taken -> 2
                 header.kind == Kind.RECEIPT -> 0
-                row.attempts[header.destination]?.accepted == true -> 2
                 else -> 1
             }
         }

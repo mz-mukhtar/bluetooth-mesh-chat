@@ -38,6 +38,16 @@ class CapacityTest {
         assertTrue(sim.net[1].workspace.router.entries.count { it.box == Box.RELAY } > Limits.ROWS)
     }
 
+    /** A receipt that went by relay is never confirmed to its sender, so it must not hold queue space. */
+    @Test fun aPhoneKeepsReceivingThroughARelayAfterMoreThan256Messages() {
+        val sim = Sim(3)
+        sim.introduce(0, 2)
+        sim.line()
+        exchange(sim, 0, 2, Limits.ROWS + 20)
+        assertEquals(Limits.ROWS + 20, sim.arrived())
+        assertEquals(0, sim.duplicates())
+    }
+
     /**
      * Two linked phones kept at the link's pace, one exchange per five seconds each way. Resending
      * messages whose receipts are still queued must not crowd out the receipts.
