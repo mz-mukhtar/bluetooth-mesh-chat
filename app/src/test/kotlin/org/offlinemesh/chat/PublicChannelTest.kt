@@ -200,6 +200,27 @@ class PublicChannelTest {
         assertTrue(net[1].view().unread.isEmpty())
     }
 
+    @Test fun relayOffPassesOnNothingFromOthersButStillSendsAndReceives() {
+        val net = Phones("A", "B", "C", relayOff = setOf(1))
+        val id = channel(net, announcement = false)
+        net[1].workspace.bulletin.carry = { true }
+        val other = net[2].workspace.createChannel("Elsewhere", "", false)
+        net[0].workspace.joinChannel(net.code(2, other))
+        net[0].workspace.post(id, "from A")
+        net[2].workspace.post(other, "carried nowhere")
+        net.spread(0 to 1, 1 to 2)
+        // B receives what reaches it, and passes none of it on.
+        assertEquals(listOf("from A"), net.texts(1, id))
+        assertTrue(net.texts(2, id).isEmpty())
+        assertTrue(net.texts(0, other).isEmpty())
+        // Its own posts still go out.
+        net[1].workspace.post(id, "from B")
+        net.later(PublicContent.REOFFER)
+        net.spread(0 to 1, 1 to 2)
+        assertEquals(listOf("from B"), net.texts(2, id))
+        assertTrue("from B" in net.texts(0, id))
+    }
+
     @Test fun joiningLaterOnAnOpenLinkStillBringsThePost() {
         val net = Phones("A", "B")
         val id = net[0].workspace.createChannel("Campus", "", true)

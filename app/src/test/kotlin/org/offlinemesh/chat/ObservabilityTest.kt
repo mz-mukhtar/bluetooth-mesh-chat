@@ -94,16 +94,20 @@ class ObservabilityTest {
         on = true
         val report = a.due(links, false, 1_000_000, 0)!!
         assertNull("too soon", a.due(links, false, 1_000_000, 1_000))
-        assertNotNull(b.receive(id(8), report, 1_000_000, 0))
+        assertNotNull(b.receive(id(8), report, true, 1_000_000, 0))
         assertEquals(a.ownAlias, b.topology.aliasOf(id(8)))
         // The report holds a temporary key, not the neighbor's routing ID.
         assertFalse(report.joinToString(",").contains(link.bytes().joinToString(",")))
         assertNotEquals(a.ownAlias, TopologySharing { true }.ownAlias)
         val forged = report.copyOf().also { it[40] = (it[40] + 1).toByte() }
-        assertNull(TopologySharing { true }.receive(id(8), forged, 1_000_000, 0))
+        assertNull(TopologySharing { true }.receive(id(8), forged, true, 1_000_000, 0))
         // A phone that does not share still sees reports but passes none on.
         val quiet = TopologySharing { false }
-        assertNull(quiet.receive(id(8), report, 1_000_000, 0))
+        assertNull(quiet.receive(id(8), report, true, 1_000_000, 0))
         assertEquals(1, quiet.topology.snapshot(0).size)
+        // Nor does a sharing phone with relaying off.
+        val unrelaying = TopologySharing { true }
+        assertNull(unrelaying.receive(id(8), report, false, 1_000_000, 0))
+        assertEquals(1, unrelaying.topology.snapshot(0).size)
     }
 }

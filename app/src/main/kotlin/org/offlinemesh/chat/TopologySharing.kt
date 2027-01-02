@@ -41,7 +41,7 @@ internal class TopologySharing(private val sharing: () -> Boolean) {
         return Topology.encode(report, signer::sign)
     }
 
-    /** Returns a copy to pass on once, if this phone shares reports itself. */
-    fun receive(link: Id, bytes: ByteArray, wall: Long, now: Long): ByteArray? =
-        topology.accept(link, ownAlias, bytes, wall, now)?.forward?.takeIf { sharing() }
+    /** Returns a copy to pass on once, if this phone shares reports itself and relays for others. */
+    fun receive(link: Id, bytes: ByteArray, relay: Boolean, wall: Long, now: Long): ByteArray? =
+        topology.accept(link, ownAlias, bytes, wall, now)?.forward?.takeIf { relay && sharing() }
 }

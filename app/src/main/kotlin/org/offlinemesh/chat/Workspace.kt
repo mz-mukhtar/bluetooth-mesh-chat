@@ -293,7 +293,7 @@ internal class Workspace(
     fun post(channel: Id, text: String) = atomically { bulletin.post(channel, text, endpoint.ownName, wall()) }
 
     /** The next public item for a link, and nothing while a private exchange is waiting on it. */
-    fun publicOffer(link: Id) = if (router.busy(link)) null else bulletin.offer(link, wall())
+    fun publicOffer(link: Id) = if (router.busy(link)) null else bulletin.offer(link, wall(), relay)
 
     /** A public frame from a direct link. A post and its unread entry commit together, then it alerts. */
     fun receivePublic(link: Id, frame: MeshFrame): MeshFrame? {

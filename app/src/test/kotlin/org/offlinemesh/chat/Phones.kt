@@ -6,7 +6,7 @@ import org.robolectric.RuntimeEnvironment
 import java.util.UUID
 
 /** Complete phones with real storage and cryptography, joined by simulated links. */
-internal class Phones(vararg names: String) {
+internal class Phones(vararg names: String, relayOff: Set<Int> = emptySet()) {
     var clock = 10_000_000L
     val trace = mutableListOf<Pair<Int, Int>>()
     val transfers = mutableListOf<Pair<Int, MeshFrame.Transfer>>()
@@ -28,7 +28,9 @@ internal class Phones(vararg names: String) {
         fun groups() = view().groups
     }
 
-    val all = names.map { Phone(it, true).also { phone -> phone.workspace.renameSelf(phone.name) } }
+    val all = names.mapIndexed { index, name ->
+        Phone(name, index !in relayOff).also { phone -> phone.workspace.renameSelf(phone.name) }
+    }
     operator fun get(index: Int) = all[index]
 
     /** [saver] scans [other]'s identity card. */

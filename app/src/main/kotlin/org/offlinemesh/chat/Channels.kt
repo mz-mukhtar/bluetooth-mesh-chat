@@ -346,19 +346,28 @@ internal class Bulletin(
         offers.remove(link)
     }
 
-    /** The next item this link has not been offered, or null. Call only when the link is otherwise idle. */
-    fun offer(link: Id, now: Long): PublicOffer? {
+    /**
+     * The next item this link has not been offered, or null. Call only when the link is otherwise idle.
+     * With relaying off ([forward] false) only this phone's own items are offered.
+     */
+    fun offer(link: Id, now: Long, forward: Boolean): PublicOffer? {
         val sent = offered.getOrPut(link) { linkedMapOf() }
         // Never-offered items come first, newest first; then the one offered longest ago.
         val item = items.values.map { it.second }.filter {
             val at = sent[it.id]
-            it.expires > now && it.links < MeshFrame.PUBLIC_LINKS &&
+            it.expires > now && it.links < MeshFrame.PUBLIC_LINKS && (forward || mine(it)) &&
                 (at == null || at != ANSWERED && now - at >= PublicContent.REOFFER)
         }.minWithOrNull(compareBy<Stored> { sent[it.id] ?: Long.MIN_VALUE }.thenByDescending { it.received })
             ?: return null
         sent[item.id] = now
         if (sent.size > 512) sent.remove(sent.keys.first())
         return PublicOffer(item.id, item.channel)
+    }
+
+    private fun mine(item: Stored) = when (val content = cache(item)) {
+        is PublicContent.Post -> content.author.id == endpoint.identity
+        is PublicContent.Descriptor -> content.owner.id == endpoint.identity
+        null -> false
     }
 
     /** Handle a public frame from a direct link and return the reply, if any. */

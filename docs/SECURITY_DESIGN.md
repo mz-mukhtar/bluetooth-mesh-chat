@@ -103,7 +103,7 @@ Blocking is by cryptographic identity: transfers from it are rejected, no reques
 
 - The secure greeting mode byte is 3 (D45). Contacts are encrypted identity-keyed records, capped at 256, with blocking by identity (D43). Numbered slots are gone.
 - Group content is one endpoint-encrypted envelope per recipient; membership is signed by the owner; there is no group key. A member removed from a group keeps what it already received ([group design](GROUP_DESIGN.md)).
-- Public channel content is signed and **not encrypted**, under its own signature context and frame types ([public channels](PUBLIC_CHANNELS.md)). A phone passes on posts of channels it joined even with relaying off.
+- Public channel content is signed and **not encrypted**, under its own signature context and frame types ([public channels](PUBLIC_CHANNELS.md)). With relaying off a phone forwards nothing written by others (D49).
 - Notifications carry no name or text unless the user turns previews on; the lock-screen version stays generic (D44).
 - Topology reports are off by default, use a per-session key and are unverified claims (D45).
 - No new permission, dependency, network or location use. The in-person QR fingerprint comparison remains the only verification of who a key belongs to.

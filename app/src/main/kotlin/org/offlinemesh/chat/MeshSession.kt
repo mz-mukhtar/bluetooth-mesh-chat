@@ -202,7 +202,7 @@ internal class MeshSession(
         }
         val peer = peers[handle] ?: return@submit
         if (frame is Report) {
-            val forward = sharing.receive(peer.node, frame.bytes, System.currentTimeMillis(),
+            val forward = sharing.receive(peer.node, frame.bytes, relay, System.currentTimeMillis(),
                 SystemClock.elapsedRealtime())
             if (forward != null) for (other in peers.keys.filter { it != handle }) offer(other, forward)
             return@submit

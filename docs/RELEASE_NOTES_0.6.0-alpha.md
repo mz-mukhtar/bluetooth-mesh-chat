@@ -15,7 +15,7 @@ For consenting friends to try with non-sensitive messages on Android 12 or newer
 
 - **0.6 and 0.5 phones cannot connect to each other.** Update every test phone together.
 - Install over the existing app with the same signing key. Do not uninstall or clear data: that destroys the identity and history. There is no downgrade path.
-- Joining a public channel means your phone passes its posts on, even with relaying off. Posting reveals your identity key and card name.
+- With relaying off your phone forwards nothing written by others, so public posts then reach only phones linked directly to their author. Posting reveals your identity key and card name.
 
 ## Current limits
 
