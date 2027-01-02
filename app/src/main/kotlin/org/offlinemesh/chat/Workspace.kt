@@ -100,13 +100,17 @@ internal fun messageState(row: Entry, now: Long, active: Set<Id> = emptySet()): 
 
 internal const val STOPPED_NOTE = "Mesh stopped · sends after you start it"
 internal const val SPENT_NOTE = "No more direct attempts · only a relay can still carry it before it expires"
+internal const val PAUSED_NOTE = "Not sending · you removed or blocked this identity"
 
 /** [connected] is null while the mesh is stopped. */
-internal fun waitingNote(row: Entry, state: String, connected: Set<Id>?): String? {
+internal fun waitingNote(
+    row: Entry, state: String, connected: Set<Id>?, sendable: (Id) -> Boolean = { true },
+): String? {
     val destination = row.envelope?.header?.destination ?: return null
     return when {
         state == "Delivered" || state == "Expired" || state == "Sending" -> null
         state == SPENT -> SPENT_NOTE
+        state == "Queued" && !sendable(destination) -> PAUSED_NOTE
         connected == null -> STOPPED_NOTE
         state == "Forwarded" -> "Awaiting verified delivery receipt"
         destination !in connected -> "Waiting for recipient connection"
@@ -116,7 +120,8 @@ internal fun waitingNote(row: Entry, state: String, connected: Set<Id>?): String
 }
 
 internal fun conversationItems(rows: List<Entry>, self: Id, now: Long,
-    active: Set<Id> = emptySet(), connected: Set<Id>? = null): List<ConversationItem> =
+    active: Set<Id> = emptySet(), connected: Set<Id>? = null,
+    sendable: (Id) -> Boolean = { true }): List<ConversationItem> =
     rows.asSequence().filter { it.box == Box.IN || it.box == Box.OUT || it.box == Box.SEEN }
         .filter { it.history != null && it.envelope?.header?.kind == Kind.TEXT }
         .map { row ->
@@ -127,13 +132,14 @@ internal fun conversationItems(rows: List<Entry>, self: Id, now: Long,
                 checkNotNull(row.history).bytes().decodeToString(), header.created, outgoing,
                 state,
                 if (outgoing) messageState(row, now) else "Received",
-                if (outgoing) waitingNote(row, state, connected) else null)
+                if (outgoing) waitingNote(row, state, connected, sendable) else null)
         }.distinctBy { it.id }.sortedByDescending { it.created }.take(Limits.HISTORY).toList()
 
 internal fun stoppedView(view: MeshView): MeshView = view.copy(
     messages = view.messages.map { item ->
         item.copy(state = item.restingState, note = when {
             !item.outgoing -> null
+            item.note == PAUSED_NOTE -> PAUSED_NOTE
             item.restingState == SPENT -> SPENT_NOTE
             item.restingState == "Queued" || item.restingState == "Forwarded" -> STOPPED_NOTE
             else -> null
@@ -216,10 +222,7 @@ internal class Workspace(
         val person = book[destination]
         if (person?.saved != true) throw Refused("Save this contact before sending")
         if (person.blocked) throw Refused("Unblock this identity before sending")
-        val rows = router.entries
-        if (rows.size >= Limits.SEEN || rows.count { it.box == Box.OUT && it.pending } >= Limits.ROWS) {
-            throw Refused("Outbox full · try later")
-        }
+        if (!router.room(1)) throw Refused("Outbox full · try later")
     }
 
     /** Returns after the encrypted envelope is durably queued. The draft is never logged. */
@@ -410,10 +413,11 @@ internal class Workspace(
         val author = vault.bulletin.channels.firstNotNullOfOrNull { channel ->
             vault.bulletin.posts(channel.id).firstOrNull { it.second.author.id == id }?.second
         }
-        // An unsaved sender's messages go with them. A saved contact's history stays.
-        if (book[id]?.saved != true) router.clearLocalHistoryFor(id)
+        // Block first: it can be refused, and nothing may be cleared then.
         book.block(id, request?.contact ?: author?.author ?: groups.peer(id),
             request?.name ?: author?.name.orEmpty())
+        // An unsaved sender's messages go with them. A saved contact's history stays.
+        if (book[id]?.saved != true) router.clearLocalHistoryFor(id)
         vault.bulletin.purge(id)
         vault.inbox.markRead("chat/${stableItemKey(id)}")
     }
@@ -443,7 +447,7 @@ internal class Workspace(
         val history = conversationRows(rows, journal.history(Limits.HISTORY))
         return MeshView(
             endpoint.self, vault.localName, vault.card(), book.people,
-            conversationItems(history, endpoint.identity, wall(), active, connected),
+            conversationItems(history, endpoint.identity, wall(), active, connected, endpoint::pinned),
             links.size, summary, recent, endpoint.unsaved, links,
             rows.count { it.box == Box.OUT && it.pending && it.envelope?.header?.kind == Kind.TEXT },
             vault.inbox.counts(), traces.all(),

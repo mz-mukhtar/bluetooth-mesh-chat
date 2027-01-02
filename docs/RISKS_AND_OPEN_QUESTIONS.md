@@ -2,7 +2,7 @@
 
 Phase 4 host work keeps K01, K19–K22, K25 and K28 open. Screen-off discovery, Doze timing, OEM restrictions, battery impact, abrupt process death and real GATT reconnection require physical evidence. A five-second idle actor wakeup reduces ordinary checks but its actual energy effect has not been measured.
 
-Phase 5 risks remain open. The four-slot contact model limits this prototype to four verified contacts. Archived local history is bounded to 256 items and older items leave the device when the cap is reached. Room is not used; the existing transactional SQLite journal was extended through a versioned migration. The application UI, camera scan, large-font layout, rotation, tablet behavior and Android Keystore recovery require device inspection. The current build permits only fixed synthetic traffic through the secure service. K07 and K29 remain relevant because static recipient keys expose captured old ciphertext after compromise and routing metadata is visible.
+Phase 5 risks remain open. The four-slot contact model limited this prototype to four verified contacts (replaced in 0.6.0-alpha, D43). Archived local history is bounded to 256 items and older items leave the device when the cap is reached. Room is not used; the existing transactional SQLite journal was extended through a versioned migration. The application UI, camera scan, large-font layout, rotation, tablet behavior and Android Keystore recovery require device inspection. The current build permits only fixed synthetic traffic through the secure service. K07 and K29 remain relevant because static recipient keys expose captured old ciphertext after compromise and routing metadata is visible.
 
 The independent Phase 4–5 source review found six state and persistence issues, corrected in the review checkpoint. Offline contact/history controls and protected Keystore access still need phone validation; host SQLite and Vault tests do not establish Android permission-denied behavior. Failure during an active SQLite write stops the secure actor, but disk-full and key-invalidation recovery need physical inspection. The corrected normal UI distinguishes the insecure direct lab from encrypted mesh; visual and accessibility inspection is pending.
 
@@ -82,7 +82,7 @@ under T03–T08 before owner gate review.
 
 ## Open after 0.4-6 (2027-01-01)
 
-- Unsaved senders allow unsolicited messages and slot filling by anyone with the recipient's public QR. There is no block list. Owner decision needed before private use.
+- Unsaved senders allow unsolicited messages and slot filling by anyone with the recipient's public QR. There was no block list then; D43 added blocking by identity, which a new identity still evades.
 - The D35 and D36 baseline had no independent review when first installed. The later Phase 5.1 independent source review found and prompted direct-retry, list-key and receipt corrections; physical security acceptance remains open.
 - A held direct message retries at a bounded pace on a stable connection: short backoff for the first eight attempts, then at most hourly, with 32 durable attempts and original expiry. Battery effect is not measured.
 - Relayed delivery of the larger plaintext has host coverage only; it needs device C.
@@ -101,3 +101,13 @@ under T03–T08 before owner gate review.
 - A hostile neighbor can fill a joined discussion channel's 64-post history with new identities at up to 30 items per minute. Announcement channels are not affected.
 - Offers reveal channel IDs of stored items to direct neighbors. Repeated offers add a small idle traffic load; battery effect is not measured.
 - A phone that has not received a new publisher list keeps accepting posts from a removed publisher.
+
+## 0.6.0-alpha integrated audit residuals
+
+Found by reading the code; not corrected.
+
+- A notification already shown stays after leaving a channel or blocking its author; tapping it opens an empty or unavailable conversation.
+- A pending group copy to a member you blocked still shows as pending until it expires.
+- Edits made while the mesh is stopped reload all stored public items and verify their signatures again. With many channels this may be slow; not measured.
+- Every screen, notification and Bluetooth behavior added in 0.6 has host coverage only. Layout, large fonts, tablets, background reception and battery use are unverified.
+- No independent review of Milestones A–F has been performed.

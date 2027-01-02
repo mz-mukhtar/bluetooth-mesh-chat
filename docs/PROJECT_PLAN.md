@@ -38,3 +38,7 @@ Phase 1 includes early screen-off feasibility, Phase 4 is the deeper reliability
 ## Agent division of work
 
 Default single implementer per phase; optional second agent reviews an isolated commit for regressions, bugs, missing tests, security and adherence. Owner runs physical-device installation and field testing (or authorizes an agent with local USB access). See AGENTS.md.
+
+## Owner-authorized sprint 0.6.0-alpha (D41, D42)
+
+Outside the phase roadmap: A contacts and identity, B notifications, C network observability, D private groups, E public channels, F integrated review and APK. Requirements R21–R25 and tests T48–T68 apply. Host completion does not accept any phase gate; publication and device installation need separate owner approval.

@@ -262,7 +262,13 @@ internal class Bulletin(
     }
 
     fun join(code: String): Channel {
-        val (descriptor, bytes) = PublicContent.fromCode(code) ?: throw Refused("That is not a valid channel code")
+        val scanned = PublicContent.fromCode(code) ?: throw Refused("That is not a valid channel code")
+        // This phone may already carry a newer publisher list than the code holds.
+        val carried = items.values.mapNotNull { (_, item) ->
+            (cache(item) as? PublicContent.Descriptor)?.takeIf { it.channel == scanned.first.channel }
+                ?.let { it to item.bytes }
+        }
+        val (descriptor, bytes) = (carried + scanned).maxBy { it.first.revision }
         if (descriptor.owner.id in endpoint.blocked) throw Refused("You blocked this channel's owner")
         val old = get(descriptor.channel)
         if (old != null && old.descriptor.revision >= descriptor.revision) return old

@@ -113,3 +113,9 @@ LabService owns one user-selected profile and its generic foreground notificatio
 ## Phase 5.1 application boundary
 
 The Compose chat composer accepts validated Unicode text and calls `MeshSession.sendDraft`; the service checks the pin, clock and capacity, encrypts through `SecureEndpoint`, and reports success only after `Router.enqueue` commits the outbox. Diagnostic fixed fixtures remain separate. `Router` stages an unknown-sender admission; `SqlJournal` persists its counter in the same transaction as inbox and receipt and the endpoint updates memory after commit. Ignore removes archived plaintext while keeping replay markers. The live map shows only local usable links and anonymous scan observations. Its node coordinates are illustrative, not physical positions; mesh HELLO identities and relay claims are not cryptographically verified. The About and Settings screens read local state and use browser intents/native sharing without an Internet permission.
+
+## 0.6.0-alpha modules
+
+`Workspace` holds every durable operation and is shared by the running `MeshSession` actor and by edits made while the mesh is stopped (`MeshStorage`). It coordinates `Router` and `SqlJournal` (private envelopes), `ContactBook`, `Inbox` with `Notifier`, `Traces` (route records), `GroupBook` and `Bulletin` (public channels). Database version 3 adds an encrypted, key-bound `records` table for these; no new store engine. Topology reports live only in memory (`TopologySharing`, `mesh-core/Topology`). `ContactScreens`, `GroupScreens`, `ChannelScreens` and `MeshScreen` render `MeshView` snapshots.
+
+Scheduling order on a link: private exchanges first, then at most one public offer every 5 seconds while none is waiting. The four-neighbor connection limit is unchanged.

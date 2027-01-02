@@ -10,7 +10,8 @@ required = [
     *[f"docs/{name}.md" for name in (
         "INDEX", "PROJECT_PLAN", "REQUIREMENTS", "RESEARCH", "DECISIONS",
         "ARCHITECTURE", "MESH_PROTOCOL", "SECURITY_DESIGN", "TEST_PLAN",
-        "FIELD_TEST_GUIDE", "LOCAL_SETUP", "RISKS_AND_OPEN_QUESTIONS", "PROGRESS")],
+        "FIELD_TEST_GUIDE", "LOCAL_SETUP", "RISKS_AND_OPEN_QUESTIONS", "PROGRESS",
+        "GROUP_DESIGN", "PUBLIC_CHANNELS")],
     "docs/decisions/ADR_TEMPLATE.md", "app/README.md",
     "prompts/README.md", "prompts/REVIEW.md",
     *[f"prompts/PHASE_{p:02}.md" for p in range(1, 9)],
@@ -35,10 +36,10 @@ for doc in sorted(root.rglob("*.md")):
                 errors.append(f"Broken relative link: {doc.relative_to(root)} -> {target}")
 requirements = (root / "docs/REQUIREMENTS.md").read_text(encoding="utf-8")
 tests = (root / "docs/TEST_PLAN.md").read_text(encoding="utf-8")
-for n in range(1, 21):
+for n in range(1, 26):
     if f"| R{n:02} |" not in requirements:
         errors.append(f"Missing requirement R{n:02}")
-for n in range(1, 48):
+for n in range(1, 69):
     if f"| T{n:02} |" not in tests:
         errors.append(f"Missing test T{n:02}")
 scenarios = json.loads((root / "tests/scenarios.json").read_text(encoding="utf-8"))
@@ -54,5 +55,5 @@ for path, phrase in [
 if errors:
     print("\n".join(errors), file=sys.stderr)
     sys.exit(1)
-print(f"PASS: {len(required)} required nonempty files; {checked} relative links; 20 requirement IDs; 47 test IDs; 5 scenario descriptions.")
+print(f"PASS: {len(required)} required nonempty files; {checked} relative links; 25 requirement IDs; 68 test IDs; 5 scenario descriptions.")
 print("PASS: Phase 0 documentation consistency only; Android build, radio tests and security tests NOT RUN.")

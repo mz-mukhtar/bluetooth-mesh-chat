@@ -17,6 +17,10 @@
 
 Download the APK from this repository's GitHub Release. On your Android phone, open the downloaded file and allow installation from that source when Android asks. Confirm the package is `org.offlinemesh.chat`. Future updates must be signed with the same test key to keep your local identity and history. The app needs Nearby devices and notification access for mesh operation; Camera is requested only when you choose QR scanning. It does not request Internet or location access.
 
+## In development: 0.6.0-alpha
+
+The `sprint-0.6` source adds dynamic contacts with blocking, local notifications, network and route views, private groups and public channels. It is **not published and has not run on phones**; the download above is 0.5.0-alpha, and the two versions cannot connect to each other. See the [0.6.0-alpha notes](docs/RELEASE_NOTES_0.6.0-alpha.md). The sections below describe 0.5.0-alpha.
+
 ## Get started
 
 1. Install on each **consenting** Android 12+ device. Open the app; it creates a local cryptographic identity on that phone. No account, phone number, SIM or server is needed.

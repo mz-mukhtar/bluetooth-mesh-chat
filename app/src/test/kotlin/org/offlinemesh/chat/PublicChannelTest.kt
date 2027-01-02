@@ -226,6 +226,18 @@ class PublicChannelTest {
         assertEquals(listOf("new publisher"), net.texts(2, id))
     }
 
+    @Test fun joiningUsesANewerPublisherListAlreadyCarried() {
+        val net = Phones("A", "R", "B")
+        net.scan(0, 2)
+        val id = net[0].workspace.createChannel("Campus", "", true)
+        val oldCode = net.code(0, id)
+        net[0].workspace.setPublisher(id, net[2].id, true)
+        net[1].workspace.bulletin.carry = { true }
+        net.spread(0 to 1)
+        net[1].workspace.joinChannel(oldCode)
+        assertEquals(listOf(net[2].id), net[1].workspace.bulletin[id]!!.descriptor.publishers)
+    }
+
     @Test fun privateExchangesGoFirst() {
         val net = Phones("A", "B")
         val id = channel(net, announcement = true)

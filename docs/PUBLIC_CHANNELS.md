@@ -27,6 +27,7 @@ Mesh frames: 8 offer (item ID 16, channel ID 16), 9 request (item ID 16), 10 ite
 "Local" means the reachable participating mesh. There is no geographic boundary, and a post may travel beyond where it was written.
 
 - An item is fetched only for a joined channel, or by a relay whose owner turned on **Carry public channels**, which is off by default.
+- Joining a channel includes passing its posts on to other participants, **even with relaying off**. The relay setting controls private envelopes and carrying channels you have not joined.
 - At most 4 links, lifetime at most 24 hours (posts default to 12).
 - Private traffic is scheduled first: a link gets a public offer only when it has no private exchange in flight, at most one every 5 seconds.
 - An offer that drew no request is repeated on the same connection after 60 seconds, so a phone that joins a channel (or turns carrying on) while connected still receives it. An item that was sent is not offered again on that connection.

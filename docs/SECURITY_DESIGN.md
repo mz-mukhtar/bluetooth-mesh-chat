@@ -1,6 +1,6 @@
 # Security design and threat model
 
-Status: Phase 3 diagnostic implementation. Physical security inspection and owner gate pending. Until then, only synthetic lab fixtures are permitted; there must be no UI path for real user messages sent unencrypted. Phase 3 must independently review library/API selection and freeze interoperable wire format. Use established primitives; do not implement elliptic curves, ciphers, AEAD, nonce management or ratchets yourself.
+Status: experimental alpha. Physical security inspection and owner gates are pending. D38 permits non-sensitive test text in the secure profile; there must be no UI path for real user messages sent unencrypted, except the visibly public channels of D47. Sections below that describe fixture-only operation or numbered pin slots record earlier phases; [0.6.0-alpha changes](#060-alpha-changes-to-this-design) take precedence. Phase 3 must independently review library/API selection and freeze interoperable wire format. Use established primitives; do not implement elliptic curves, ciphers, AEAD, nonce management or ratchets yourself.
 
 ## Trust boundaries and goals
 
@@ -77,7 +77,7 @@ Reference vector in SecurityTest uses ID bytes 00…0f, origin 11 repeated 32 ti
 
 ### Unsaved senders (D35)
 
-A valid signature from an unsaved sender proves that the holder of one key wrote the text. It does not show who that is. Anyone who has a recipient's public QR can create identities and write to them. Limits: 8 unsaved senders, 10 messages each, stored encrypted with the other records. Ignoring a sender frees the slot and hides the messages; it does not block the sender. Removing a saved contact, or replacing its key, no longer stops texts from the old key: they arrive labeled as not in contacts. No block list exists.
+A valid signature from an unsaved sender proves that the holder of one key wrote the text. It does not show who that is. Anyone who has a recipient's public QR can create identities and write to them. Limits: 8 unsaved senders, 10 messages each, stored encrypted with the other records. Ignoring a sender frees the slot and hides the messages; it does not block the sender. Removing a saved contact, or replacing its key, no longer stops texts from the old key: they arrive labeled as not in contacts. There was no block list until 0.6.0-alpha (D43).
 
 ### Storage and limits
 
@@ -98,3 +98,13 @@ Pinned Maven artifacts and POM licenses checked. Tink Android 1.24.0 and ZXing c
 The QR text is `OM2.` plus canonical unpadded base64url of: version byte 2, the 69-byte public descriptor, the 32-byte routing ID, a u32 profile revision, a u8 name length, up to 128 UTF-8 bytes of name, and a raw Ed25519 signature over `OfflineMesh/IdentityCard/v2` followed by all preceding bytes. The signature proves control of that identity key. It does not prove a real name, and the fingerprint comparison remains the verification step. Names reject control and direction-override characters. Unsigned `OM1.` codes still scan and carry no name. A text may carry the sender's name and revision inside its signed, encrypted body (plaintext flag 0x20); a recipient applies a newer revision only to a saved contact, and a local alias always takes precedence.
 
 Blocking is by cryptographic identity: transfers from it are rejected, no request or receipt is created, and queued messages to it pause. It does not stop someone who creates a new identity; the limits of 8 unsaved senders and 10 messages each still bound that.
+
+## 0.6.0-alpha changes to this design
+
+- The secure greeting mode byte is 3 (D45). Contacts are encrypted identity-keyed records, capped at 256, with blocking by identity (D43). Numbered slots are gone.
+- Group content is one endpoint-encrypted envelope per recipient; membership is signed by the owner; there is no group key. A member removed from a group keeps what it already received ([group design](GROUP_DESIGN.md)).
+- Public channel content is signed and **not encrypted**, under its own signature context and frame types ([public channels](PUBLIC_CHANNELS.md)). A phone passes on posts of channels it joined even with relaying off.
+- Notifications carry no name or text unless the user turns previews on; the lock-screen version stays generic (D44).
+- Topology reports are off by default, use a per-session key and are unverified claims (D45).
+- No new permission, dependency, network or location use. The in-person QR fingerprint comparison remains the only verification of who a key belongs to.
+- No independent security review of the 0.6 changes has been performed.

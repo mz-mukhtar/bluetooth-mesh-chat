@@ -111,8 +111,12 @@ class Router(
 
     // Delivered and link-accepted rows stay for replay protection until expiry but no longer use
     // queue space. The seen limit still bounds every row.
-    private fun space(box: Box) =
-        rows.values.count { it.box == box && (box != Box.OUT || it.pending) } < Limits.ROWS
+    private fun space(box: Box) = rows.values.count { it.box == box } < Limits.ROWS
+
+    // Texts and receipts queue separately, so a full outbox never stops this phone acknowledging
+    // what it receives.
+    fun waiting(kind: Kind) =
+        rows.values.count { it.box == Box.OUT && it.pending && it.envelope?.header?.kind == kind }
 
     private fun originate(destination: Id, kind: Kind, data: ByteArray, life: Long, links: Int): Entry {
         val header = Header(endpoint.profile, kind, fresh(), endpoint.identity, destination, now, life, links)
@@ -126,14 +130,14 @@ class Router(
         require(text.size in 1..Limits.TEXT)
         text.decodeToString(throwOnInvalidSequence = true)
         check(clockReady)
-        check(space(Box.OUT) && rows.size < Limits.SEEN)
+        check(room(1))
         val row = originate(destination, Kind.TEXT, text, life, links)
         commit(listOf(row))
         return row.id
     }
 
     /** Whether [count] more outgoing envelopes fit, so a fan-out can be stored for everyone or no one. */
-    fun room(count: Int) = rows.values.count { it.box == Box.OUT && it.pending } + count <= Limits.ROWS &&
+    fun room(count: Int) = waiting(Kind.TEXT) + count <= Limits.ROWS &&
         rows.size + count <= Limits.SEEN
 
     /** Queue structured content. It is delivered and receipted like a text but is not chat history. */
@@ -242,7 +246,8 @@ class Router(
             Kind.TEXT -> {
                 val text = opened.history
                 val limit = if (text == null) Limits.STRUCTURED else Limits.TEXT
-                if (data.size !in 1..limit || rows.size + 2 > Limits.SEEN || !space(Box.IN) || !space(Box.OUT)) return false
+                if (data.size !in 1..limit || rows.size + 2 > Limits.SEEN || !space(Box.IN) ||
+                    waiting(Kind.RECEIPT) >= Limits.ROWS) return false
                 if (text != null && runCatching { text.decodeToString(throwOnInvalidSequence = true) }.isFailure) {
                     return false
                 }
