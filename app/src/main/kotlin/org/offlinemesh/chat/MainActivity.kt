@@ -60,8 +60,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by LabConsole.state.collectAsState()
             run {
-                MessengerScreen(state, access, storageError, ::enableLab,
-                    { command(LabService.STOP) }, ::requestAccess, ::openSettings) {
+                MessengerScreen(state, MeshControls(access, storageError, ::enableLab,
+                    { command(LabService.STOP) }, ::requestAccess, ::openSettings)) {
                     LabScreen(state, access, ::enableLab, { command(LabService.STOP) },
                         ::requestAccess, ::openSettings,
                         { peer, kind -> command(LabService.SEND, peer, kind) },

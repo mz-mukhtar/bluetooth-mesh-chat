@@ -37,7 +37,7 @@ class ConversationStateTest {
         val self = SecureEndpoint(KeysetHandle.generateNew(Suite.hpke, RegistryConfiguration.get()),
             KeysetHandle.generateNew(Suite.signing, RegistryConfiguration.get())).self
         assertEquals("Forwarded", stoppedView(MeshView(
-            self, "", emptyMap(), emptyMap(), listOf(sending), 1, "", emptyList(),
+            self, "", "", emptyList(), listOf(sending), 1, "", emptyList(),
         )).messages.single().state)
     }
 }

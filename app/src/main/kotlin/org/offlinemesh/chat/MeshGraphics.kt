@@ -75,7 +75,9 @@ internal fun Avatar(name: String, seed: Int, size: Int = 44) {
             drawPath(hex, color.copy(alpha = .18f))
             drawPath(hex, color, style = Stroke(2.dp.toPx()))
         }
-        Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium)
+        // The first code point, so a name starting with a supplementary character stays whole.
+        val initial = if (name.isEmpty()) "" else String(Character.toChars(name.codePointAt(0)))
+        Text(initial.uppercase(), style = MaterialTheme.typography.titleMedium)
     }
 }
 

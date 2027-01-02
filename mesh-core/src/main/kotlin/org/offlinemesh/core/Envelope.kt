@@ -16,6 +16,8 @@ object Limits {
     const val DIRECT_TRIES = 32
     const val TIMEOUT = 30_000L
     const val TEXT = 1024
+    /** Newest endpoint messages kept for display. */
+    const val HISTORY = 512
 }
 
 enum class Profile(val wire: Int) { FIXTURE(0), MESH_LAB(1), SECURE(2) }
@@ -108,6 +110,14 @@ interface Endpoint {
 interface Admission {
     fun persist()
     fun committed()
+
+    companion object {
+        /** Several effects that commit together, or null when there are none. */
+        fun all(parts: List<Admission>): Admission? = if (parts.isEmpty()) null else object : Admission {
+            override fun persist() = parts.forEach { it.persist() }
+            override fun committed() = parts.forEach { it.committed() }
+        }
+    }
 }
 
 sealed interface MeshFrame {

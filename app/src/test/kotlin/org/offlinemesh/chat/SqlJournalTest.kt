@@ -22,8 +22,8 @@ class SqlJournalTest {
             KeysetHandle.generateNew(Suite.signing, RegistryConfiguration.get()),
         )
         MeshDatabase(context, "test-ignore-history.db").use { db ->
-            val vault = Vault(master, true, db::get, db::put)
-            sender.pin(1, vault.endpoint.self, null) {}
+            val vault = Vault(master, true, db)
+            sender.trust(vault.endpoint.self)
             val journal = SqlJournal(db, vault.protection)
             val router = Router(vault.endpoint, journal, false)
             router.tick(1000, 0)
@@ -34,7 +34,7 @@ class SqlJournalTest {
             assertTrue(router.receive(sender.identity, old) is MeshFrame.Commit)
             assertEquals(1, journal.history(256).size)
             router.clearLocalHistoryFor(sender.identity)
-            vault.ignore(sender.identity)
+            vault.endpoint.forget(sender.identity)
             assertTrue(journal.history(256).isEmpty())
             assertTrue(router.receive(sender.identity, old) is MeshFrame.Commit)
             assertTrue(journal.history(256).isEmpty())
@@ -52,8 +52,8 @@ class SqlJournalTest {
             KeysetHandle.generateNew(Suite.signing, RegistryConfiguration.get()),
         )
         MeshDatabase(context, "test-atomic-request.db").use { db ->
-            val vault = Vault(master, true, db::get, db::put)
-            sender.pin(1, vault.endpoint.self, null) {}
+            val vault = Vault(master, true, db)
+            sender.trust(vault.endpoint.self)
             val header = Header(Profile.SECURE, Kind.TEXT, Id(ByteArray(16) { 91 }),
                 sender.identity, vault.endpoint.identity, 1000)
             val frame = MeshFrame.Transfer(sender.seal(header, "hello".encodeToByteArray()), 1, 0)
@@ -67,7 +67,7 @@ class SqlJournalTest {
             assertTrue(router.entries.isEmpty())
             assertTrue(vault.endpoint.unsaved.isEmpty())
             db.writableDatabase.execSQL("DROP TRIGGER fail_clock")
-            val reopened = Vault(master, false, db::get, db::put)
+            val reopened = Vault(master, false, db)
             assertTrue(reopened.endpoint.unsaved.isEmpty())
             assertTrue(SqlJournal(db, reopened.protection).load().second.isEmpty())
             assertTrue(router.receive(sender.identity, frame) is MeshFrame.Commit)
@@ -84,22 +84,21 @@ class SqlJournalTest {
         ).self
         val filename = "test-offline-contacts.db"
         val self = MeshDatabase(context, filename).use { db ->
-            val vault = Vault(master, true, db::get, db::put)
-            db.transaction { vault.pin(1, contact, null) }
-            vault.rename(1, "Nearby friend")
+            val vault = Vault(master, true, db)
+            db.transaction { vault.book.save(contact, "Nearby friend") }
             vault.renameSelf("Local device")
             vault.endpoint.identity
         }
         MeshDatabase(context, filename).use { db ->
-            val vault = Vault(master, false, db::get, db::put)
+            val vault = Vault(master, false, db)
             assertEquals(self, vault.endpoint.identity)
-            assertEquals(contact.id, vault.endpoint.contacts[1]?.id)
-            assertEquals("Nearby friend", vault.names[1])
+            assertEquals(contact.id, vault.endpoint.contacts[contact.id]?.id)
+            assertEquals("Nearby friend", vault.book[contact.id]?.alias)
             assertEquals("Local device", vault.localName)
-            db.transaction { vault.remove(1, contact.id) }
+            db.transaction { vault.book.remove(contact.id) }
         }
         MeshDatabase(context, filename).use { db ->
-            val vault = Vault(master, false, db::get, db::put)
+            val vault = Vault(master, false, db)
             assertEquals(self, vault.endpoint.identity)
             assertTrue(vault.endpoint.contacts.isEmpty())
         }
@@ -108,13 +107,12 @@ class SqlJournalTest {
     @Test fun migratesVersionOneHistoryAndKeepsItAfterQueueExpiry() {
         val context = RuntimeEnvironment.getApplication()
         val master = KeysetHandle.generateNew(Suite.storage, RegistryConfiguration.get()).primitive<Aead>()
-        val data = mutableMapOf<String, ByteArray>()
-        val vault = Vault(master, true, data::get) { name, value -> data[name] = value }
+        val vault = Vault(master, true, MemoryStore())
         val sender = SecureEndpoint(
             KeysetHandle.generateNew(Suite.hpke, RegistryConfiguration.get()),
             KeysetHandle.generateNew(Suite.signing, RegistryConfiguration.get()),
         )
-        sender.pin(1, vault.endpoint.self, null) {}
+        sender.trust(vault.endpoint.self)
         val header = Header(Profile.SECURE, Kind.TEXT, Id(ByteArray(16) { 7 }),
             sender.identity, vault.endpoint.identity, 1000)
         val envelope = sender.seal(header, "fixture-0001".encodeToByteArray())
@@ -161,15 +159,15 @@ class SqlJournalTest {
         val context = RuntimeEnvironment.getApplication()
         val master = KeysetHandle.generateNew(Suite.storage, RegistryConfiguration.get()).primitive<Aead>()
         val name = "test-journal.db"
-        fun vault(db: MeshDatabase, create: Boolean) = Vault(master, create, db::get, db::put)
+        fun vault(db: MeshDatabase, create: Boolean) = Vault(master, create, db)
         val sender = SecureEndpoint(
             KeysetHandle.generateNew(Suite.hpke, RegistryConfiguration.get()),
             KeysetHandle.generateNew(Suite.signing, RegistryConfiguration.get()),
         )
         val transfer = MeshDatabase(context, name).use { db ->
             val local = vault(db, true)
-            local.pin(1, sender.self, null)
-            sender.pin(1, local.endpoint.self, null) {}
+            local.book.save(sender.self, null)
+            sender.trust(local.endpoint.self)
             val header = Header(Profile.SECURE, Kind.TEXT, Id(ByteArray(16)), sender.identity, local.endpoint.identity, 1000)
             val value = sender.seal(header, "fixture-0001".encodeToByteArray())
             val router = Router(local.endpoint, SqlJournal(db, local.protection), false)

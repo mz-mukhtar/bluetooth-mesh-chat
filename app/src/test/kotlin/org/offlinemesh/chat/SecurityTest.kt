@@ -21,7 +21,7 @@ class SecurityTest {
     }
 
     @Test fun ignoredUnknownSenderStillReceivesAlreadySealedReceipt() {
-        c.remove(1, a.identity) {}
+        c.distrust(a.identity)
         val id = sender.enqueue(c.identity, "fixture-0001".encodeToByteArray())
         val transfer = sender.next(listOf(net.neighbor(2)))!!.frame as Transfer
         assertTrue(recipient.receive(a.identity, transfer) is Commit)
@@ -61,8 +61,8 @@ class SecurityTest {
     private val recipient = net.routers.last()
 
     init {
-        a.pin(1, Contact.parse(c.self.qr), null) {}
-        c.pin(1, Contact.parse(a.self.qr), null) {}
+        a.trust(Contact.parse(c.self.qr))
+        c.trust(Contact.parse(a.self.qr))
     }
 
     private fun reject(block: () -> Unit) = assertTrue(runCatching(block).isFailure)
@@ -101,7 +101,9 @@ class SecurityTest {
     @Test fun replacingPinSuspendsOldOutboxIncludingOutstandingOffers() {
         net.send()
         val offer = sender.next(listOf(net.neighbor(1)))!!.frame as Offer
-        a.pin(1, b.self, c.identity) {}
+        // Replacing a contact's key distrusts the old identity and trusts the new one.
+        a.distrust(c.identity)
+        a.trust(b.self)
         assertNull(sender.receive(b.identity, Request(offer.id)))
         net.advance(60_000)
         assertNull(sender.next(listOf(net.neighbor(2), net.neighbor(1))))
@@ -110,19 +112,22 @@ class SecurityTest {
 
     @Test fun unknownSelfWrongAndChangedContacts() {
         reject { net.send(1) }
-        reject { a.pin(2, a.self, null) {} }
-        reject { a.pin(1, b.self, null) {} }
+        reject { a.trust(a.self) }
         net.send()
         val value = sender.entries.single().envelope!!
         assertNull(b.open(value))
-        c.pin(1, b.self, a.identity) {}
+        c.distrust(a.identity)
+        c.trust(b.self)
         // A replaced contact is no longer trusted. Its text is only accepted as an unsaved sender's.
         assertNotNull(c.open(value))
         assertFalse(c.pinned(a.identity))
-        c.pin(1, a.self, b.identity) {}
+        c.distrust(b.identity)
+        c.trust(a.self)
         assertNotNull(c.open(value))
-        reject { c.pin(1, b.self, a.identity) { error("Write failed") } }
-        assertNotNull(c.open(value))
+        c.blocked.add(a.identity)
+        assertNull(c.open(value))
+        assertFalse(c.pinned(a.identity))
+        assertFalse(c.answerable(a.identity))
     }
 
     private var session = 0L
@@ -139,7 +144,7 @@ class SecurityTest {
     }
 
     @Test fun unsavedSenderIsAcceptedTenTimesThenHeldUntilSaved() {
-        c.remove(1, a.identity) {}
+        c.distrust(a.identity)
         repeat(11) {
             net.send()
             net.advance(5000)
@@ -153,7 +158,8 @@ class SecurityTest {
         val held = sender.entries.single { it.box == Box.OUT && !it.delivered }
         // Direct attempts continue at a bounded hourly pace after relay's eight-attempt cap.
         assertTrue(held.attempts.values.single().total in Limits.TRIES..Limits.DIRECT_TRIES)
-        c.pin(1, a.self, null) {}
+        c.trust(a.self)
+        c.forget(a.identity)
         assertTrue(c.unsaved.isEmpty())
         // The new policy deliberately slows attempts after the eighth; wait for that cooldown.
         net.advance(3_600_000)
@@ -162,14 +168,14 @@ class SecurityTest {
     }
 
     private fun text(from: SecureEndpoint, to: Contact, number: Int): Envelope {
-        from.pin(1, to, null) {}
+        from.trust(to)
         val header = Header(Profile.SECURE, Kind.TEXT, Id(ByteArray(16) { number.toByte() }),
             from.identity, to.id, net.wall)
         return from.seal(header, "fixture-0001".encodeToByteArray())
     }
 
     @Test fun onlyEightUnsavedSendersAreKept() {
-        c.remove(1, a.identity) {}
+        c.distrust(a.identity)
         repeat(8) {
             val envelope = text(endpoint(), c.self, it)
             assertNotNull(c.open(envelope))
@@ -182,7 +188,7 @@ class SecurityTest {
     }
 
     @Test fun unsavedSenderCannotBorrowAnotherIdentity() {
-        c.remove(1, a.identity) {}
+        c.distrust(a.identity)
         val attacker = KeysetHandle.generateNew(Suite.signing, RegistryConfiguration.get())
         val header = Header(Profile.SECURE, Kind.TEXT, Id(ByteArray(16) { 7 }), a.identity, c.identity, net.wall)
         fun forged(plain: ByteArray): Envelope {
@@ -199,18 +205,17 @@ class SecurityTest {
 
     @Test fun unsavedSenderSurvivesRestartAndSavingClearsIt() {
         val master = KeysetHandle.generateNew(Suite.storage, RegistryConfiguration.get()).primitive<Aead>()
-        val records = mutableMapOf<String, ByteArray>()
-        val write = { name: String, bytes: ByteArray -> records[name] = bytes }
-        val first = Vault(master, true, records::get, write)
+        val store = MemoryStore()
+        val first = Vault(master, true, store)
         val from = endpoint()
         val envelope = text(from, first.endpoint.self, 1)
         assertNotNull(first.endpoint.open(envelope))
         first.endpoint.prepareAdmission(envelope)!!.let { it.persist(); it.committed() }
-        val second = Vault(master, false, records::get, write)
+        val second = Vault(master, false, store)
         assertEquals(1, second.endpoint.unsaved.single().count)
         assertEquals(from.identity, second.endpoint.unsaved.single().contact.id)
-        second.pin(1, from.self, null)
-        val third = Vault(master, false, records::get, write)
+        second.book.save(from.self, null)
+        val third = Vault(master, false, store)
         assertTrue(third.endpoint.unsaved.isEmpty())
         assertTrue(third.endpoint.pinned(from.identity))
     }
@@ -234,7 +239,7 @@ class SecurityTest {
     @Test fun wrongHpkeContextRejectedWithValidSignature() {
         val key = KeysetHandle.generateNew(Suite.signing, RegistryConfiguration.get())
         val other = SecureEndpoint(privateB, key)
-        c.pin(2, other.self, null) {}
+        c.trust(other.self)
         val h = Header(Profile.SECURE, Kind.TEXT, Id(ByteArray(16)), other.identity, c.identity, net.wall)
         val ciphertext = c.self.encrypt.encrypt(byteArrayOf(0, 65), Suite.context(h.copy(maxLinks = 1)))
         val signature = key.primitive<PublicKeySign>().sign(Suite.signed(h, ciphertext))
@@ -251,24 +256,24 @@ class SecurityTest {
     @Test fun protectedRestartPinsKeyLossAndRowBinding() {
         fun master() = KeysetHandle.generateNew(Suite.storage, RegistryConfiguration.get()).primitive<Aead>()
         val key = master()
-        val records = mutableMapOf<String, ByteArray>()
-        val first = Vault(key, true, records::get) { n, bytes -> records[n] = bytes }
-        first.pin(1, c.self, null)
-        first.rename(1, "Test contact")
+        val store = MemoryStore()
+        val first = Vault(key, true, store)
+        first.book.save(c.self, "Test contact")
         first.renameSelf("Test device")
-        val second = Vault(key, false, records::get) { _, _ -> fail() }
+        store.failWrites = true // Reopening must not write anything.
+        val second = Vault(key, false, store)
         assertEquals(first.endpoint.identity, second.endpoint.identity)
-        assertEquals(c.identity, second.endpoint.contacts[1]!!.id)
-        assertEquals("Test contact", second.names[1])
+        assertEquals(c.identity, second.endpoint.contacts[c.identity]!!.id)
+        assertEquals("Test contact", second.book[c.identity]!!.alias)
         assertEquals("Test device", second.localName)
         val body = "fixture-0001".encodeToByteArray()
         val row = first.protection.protect("row", body)
         assertFalse(row.decodeToString().contains("fixture-0001"))
         assertArrayEquals(body, second.protection.recover("row", row))
         reject { second.protection.recover("other", row) }
-        reject { Vault(master(), false, records::get) { _, _ -> fail() } }
-        records.remove("hpke")
-        reject { Vault(key, false, records::get) { _, _ -> fail() } }
+        reject { Vault(master(), false, store) }
+        store.values.remove("hpke")
+        reject { Vault(key, false, store) }
     }
 
     @Test fun tamperEveryFieldAndParserFuzz() {
@@ -294,9 +299,9 @@ class SecurityTest {
         val payload = original.id.bytes() + original.digest.bytes()
         val h = Header(Profile.SECURE, Kind.RECEIPT, Id(ByteArray(16) { 44 }), c.identity, a.identity, net.wall)
         val signed = c.seal(h, payload)
-        a.pin(2, b.self, null) {}
-        b.pin(1, a.self, null) {}
-        c.pin(2, b.self, null) {}
+        a.trust(b.self)
+        b.trust(a.self)
+        c.trust(b.self)
         val wrong = listOf(
             b.seal(h.copy(origin = b.identity), payload),
             c.seal(h, ByteArray(16) + original.digest.bytes()),
@@ -307,7 +312,7 @@ class SecurityTest {
             assertTrue(sender.receive(b.identity, Transfer(value, 1, 0)) is Reject)
             assertFalse(sender.entries.single().delivered)
         }
-        b.pin(2, c.self, null) {}
+        b.trust(c.self)
         val misaddressed = c.seal(h.copy(destination = b.identity), payload)
         assertTrue(net.routers[1].receive(c.identity, Transfer(misaddressed, 1, 0)) is Reject)
         assertNull(a.open(misaddressed))

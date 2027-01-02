@@ -41,7 +41,7 @@ class Router(
         val changed = rows.values.filter {
             it.history != null && it.envelope?.header?.origin == sender && it.box != Box.OUT
         }.map { it.copy(history = null) }
-        val archived = store.history(256).filter {
+        val archived = store.history(Limits.HISTORY).filter {
             it.envelope?.header?.origin == sender && it.box != Box.OUT
         }.map { it.id }
         store.clearHistoryFor(now, changed, archived)
@@ -100,7 +100,10 @@ class Router(
         flights.entries.removeAll { it.value.until <= now || rows[it.value.id]?.pending != true }
     }
 
-    private fun space(box: Box) = rows.values.count { it.box == box } < Limits.ROWS
+    // Delivered and link-accepted rows stay for replay protection until expiry but no longer use
+    // queue space. The seen limit still bounds every row.
+    private fun space(box: Box) =
+        rows.values.count { it.box == box && (box != Box.OUT || it.pending) } < Limits.ROWS
 
     private fun originate(destination: Id, kind: Kind, data: ByteArray, life: Long, links: Int): Entry {
         val header = Header(endpoint.profile, kind, fresh(), endpoint.identity, destination, now, life, links)

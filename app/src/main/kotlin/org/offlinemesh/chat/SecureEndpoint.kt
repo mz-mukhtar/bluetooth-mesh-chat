@@ -85,9 +85,19 @@ internal class Contact private constructor(encryption: ByteArray, signing: ByteA
 }
 
 /** Someone who wrote to this identity but is not a saved contact. The name behind the key is unproven. */
-internal data class Unsaved(val contact: Contact, val count: Int)
+internal data class Unsaved(val contact: Contact, val count: Int, val name: String = "", val revision: Int = 0) {
+    val display get() = name.ifEmpty { "Contact ${Names.short(contact.id)}" }
+}
+
+/** An authenticated incoming text, held only until the router commits it. */
+internal class Opening(
+    val envelope: Id, val sender: Contact, val unsaved: Boolean,
+    val name: String, val revision: Int, val data: ByteArray,
+)
 
 private const val INTRODUCED = 0x80
+private const val PROFILE = 0x20
+private const val FLAGS = INTRODUCED or PROFILE
 
 internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) : Endpoint {
     val self = Contact.local(decryption, signing)
@@ -95,14 +105,22 @@ internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) :
     override val profile = Profile.SECURE
     private val decrypt = decryption.primitive<HybridDecrypt>()
     private val sign = signing.primitive<PublicKeySign>()
-    private val pins = mutableMapOf<Int, Contact>()
-    val contacts get() = pins.toMap()
+    private val trusted = linkedMapOf<Id, Contact>()
+    val contacts: Map<Id, Contact> get() = trusted
+    val blocked = mutableSetOf<Id>()
     private val requests = arrayOfNulls<Unsaved>(SENDERS)
     val unsaved get() = requests.filterNotNull()
     var saveUnsaved: (Int, Unsaved?) -> Unit = { _, _ -> }
-    private var opening: Contact? = null
+    /** Display name and revision sent inside each text, encrypted to its recipient only. */
+    var ownName = ""
+    var ownRevision = 0
+    /** Extra durable effects of an accepted message, committed with the inbox row. */
+    var onAdmit: (Opening) -> Admission? = { null }
+    private var opening: Opening? = null
 
     private fun slotOf(id: Id) = requests.indexOfFirst { it?.contact?.id == id }
+
+    fun request(id: Id): Unsaved? = requests.getOrNull(slotOf(id))
 
     fun restore(index: Int, value: Unsaved) { requests[index] = value }
 
@@ -113,37 +131,36 @@ internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) :
         requests[index] = null
     }
 
-    fun pin(slot: Int, candidate: Contact, replacing: Id?, persist: () -> Unit) {
-        require(slot in 1..4 && candidate.id != identity)
-        require(pins[slot]?.id == replacing)
-        require(pins.none { it.key != slot && it.value.id == candidate.id })
-        persist()
-        pins[slot] = candidate
-        forget(candidate.id)
+    fun trust(candidate: Contact) {
+        require(candidate.id != identity)
+        trusted[candidate.id] = candidate
     }
 
-    fun remove(slot: Int, expected: Id, persist: () -> Unit) {
-        require(pins[slot]?.id == expected)
-        persist()
-        pins.remove(slot)
-    }
+    fun distrust(id: Id) { trusted.remove(id) }
 
-    override fun pinned(destination: Id) = pins.values.any { it.id == destination }
+    fun card() = IdentityCard.encode(self, ownRevision, ownName, sign)
 
-    override fun answerable(destination: Id) = pinned(destination) || slotOf(destination) >= 0
+    override fun pinned(destination: Id) = destination !in blocked && destination in trusted
+
+    override fun answerable(destination: Id) =
+        destination !in blocked && (pinned(destination) || slotOf(destination) >= 0)
 
     override fun seal(header: Header, payload: ByteArray): Envelope {
         require(header.profile == profile && header.origin == identity)
         // Texts go to saved contacts only. A receipt may also answer an unsaved sender.
-        val recipient = pins.values.singleOrNull { it.id == header.destination }
+        val recipient = trusted[header.destination]?.takeIf { header.destination !in blocked }
             ?: checkNotNull(
-                if (header.kind != Kind.RECEIPT) null
-                else requests.getOrNull(slotOf(header.destination))?.contact
-                    ?: opening?.takeIf { it.id == header.destination },
+                if (header.kind != Kind.RECEIPT || header.destination in blocked) null
+                else request(header.destination)?.contact
+                    ?: opening?.sender?.takeIf { it.id == header.destination },
             )
         require(if (header.kind == Kind.TEXT) payload.size in 1..Limits.TEXT else payload.size == 48)
         val plain = if (header.kind == Kind.TEXT) {
-            byteArrayOf((INTRODUCED or header.kind.ordinal).toByte()) + self.descriptor + payload
+            val name = ownName.encodeToByteArray()
+            val about = if (name.isEmpty()) byteArrayOf() else
+                ByteBuffer.allocate(5 + name.size).putInt(ownRevision).put(name.size.toByte()).put(name).array()
+            val flags = INTRODUCED or if (about.isEmpty()) 0 else PROFILE
+            byteArrayOf((flags or header.kind.ordinal).toByte()) + self.descriptor + about + payload
         } else {
             byteArrayOf(header.kind.ordinal.toByte()) + payload
         }
@@ -154,8 +171,8 @@ internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) :
     override fun open(envelope: Envelope): ByteArray? {
         opening = null
         val h = envelope.header
-        if (h.profile != profile || h.destination != identity) return null
-        val saved = pins.values.singleOrNull { it.id == h.origin }
+        if (h.profile != profile || h.destination != identity || h.origin in blocked) return null
+        val saved = trusted[h.origin]
         return runCatching {
             val body = envelope.body.bytes()
             fun verify(sender: Contact) =
@@ -165,32 +182,58 @@ internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) :
             val plain = decrypt.decrypt(body, Suite.context(h))
             require(plain.isNotEmpty())
             val first = plain[0].toInt() and 0xff
-            require(first and INTRODUCED.inv() == h.kind.ordinal)
+            require(first and FLAGS.inv() == h.kind.ordinal)
             var start = 1
+            var sender = saved
+            var name = ""
+            var revision = 0
             if (first and INTRODUCED != 0) {
                 require(h.kind == Kind.TEXT && plain.size > 1 + Contact.DESCRIPTOR)
-                val sender = Contact.fromDescriptor(plain.copyOfRange(1, 1 + Contact.DESCRIPTOR))
-                require(sender.id == h.origin)
+                val introduced = Contact.fromDescriptor(plain.copyOfRange(1, 1 + Contact.DESCRIPTOR))
+                require(introduced.id == h.origin)
                 start += Contact.DESCRIPTOR
                 if (saved == null) {
-                    verify(sender)
-                    val known = requests.getOrNull(slotOf(sender.id))
+                    verify(introduced)
+                    val known = request(introduced.id)
                     require(if (known != null) known.count < MESSAGES else requests.any { it == null })
-                    opening = sender
+                    sender = introduced
                 }
             } else {
-                require(saved != null)
+                require(saved != null && first and PROFILE == 0)
+            }
+            if (first and PROFILE != 0) {
+                val about = ByteBuffer.wrap(plain, start, plain.size - start)
+                revision = about.int
+                require(revision >= 0)
+                val label = ByteArray(about.get().toInt() and 0xff).also { about.get(it) }
+                name = Names.decode(label)
+                start = about.position()
             }
             val size = plain.size - start
             require(if (h.kind == Kind.TEXT) size in 1..Limits.TEXT else size == 48)
-            plain.copyOfRange(start, plain.size)
+            val data = plain.copyOfRange(start, plain.size)
+            if (h.kind == Kind.TEXT) {
+                opening = Opening(h.id, checkNotNull(sender), saved == null, name, revision, data)
+            }
+            data
         }.getOrNull()
     }
 
     override fun prepareAdmission(envelope: Envelope): Admission? {
-        val sender = opening?.takeIf { it.id == envelope.header.origin } ?: return null
-        val index = slotOf(sender.id).takeIf { it >= 0 } ?: requests.indexOfFirst { it == null }
-        val next = Unsaved(sender, (requests[index]?.count ?: 0) + 1)
+        val opened = opening?.takeIf { it.envelope == envelope.header.id } ?: return null
+        val request = if (opened.unsaved) countRequest(opened) else null
+        val extra = onAdmit(opened)
+        return Admission.all(listOfNotNull(request, extra))
+    }
+
+    private fun countRequest(opened: Opening): Admission {
+        val index = slotOf(opened.sender.id).takeIf { it >= 0 } ?: requests.indexOfFirst { it == null }
+        val old = requests[index]
+        val newer = old == null || opened.revision > old.revision
+        val next = Unsaved(
+            opened.sender, (old?.count ?: 0) + 1,
+            if (newer) opened.name else old!!.name, if (newer) opened.revision else old!!.revision,
+        )
         return object : Admission {
             override fun persist() = saveUnsaved(index, next)
             override fun committed() { requests[index] = next }
@@ -213,85 +256,97 @@ internal class LocalProtection(private val aead: Aead) : Protection {
 internal class Vault(
     private val master: Aead,
     private val create: Boolean,
-    private val read: (String) -> ByteArray?,
-    private val write: (String, ByteArray) -> Unit,
+    private val store: Store,
 ) {
     var localName = "You"
         private set
-    val names = mutableMapOf<Int, String>()
+
     private fun key(name: String, parameters: Parameters): KeysetHandle {
         val aad = "OfflineMesh/Keyset/v1/$name".encodeToByteArray()
-        val bytes = read(name)
+        val bytes = store.get(name)
         if (!create) return TinkProtoKeysetFormat.parseEncryptedKeyset(checkNotNull(bytes), master, aad, RegistryConfiguration.get())
         check(bytes == null)
         val handle = KeysetHandle.generateNew(parameters, RegistryConfiguration.get())
-        write(name, TinkProtoKeysetFormat.serializeEncryptedKeyset(handle, master, aad, RegistryConfiguration.get()))
+        store.put(name, TinkProtoKeysetFormat.serializeEncryptedKeyset(handle, master, aad, RegistryConfiguration.get()))
         return handle
     }
 
     val endpoint = SecureEndpoint(key("hpke", Suite.hpke), key("sign", Suite.signing))
     val protection = LocalProtection(key("storage", Suite.storage).primitive())
+    val records = Sealed(store, protection)
+    val book = ContactBook(records, endpoint)
+
+    private var signedCard: String? = null
+    /** This identity's public card. Signed once per name revision. */
+    fun card() = signedCard ?: endpoint.card().also { signedCard = it }
+
+    private fun read(name: String): ByteArray? = store.get(name)?.let { protection.recover(name, it) }
+    private fun write(name: String, value: ByteArray) = store.put(name, protection.protect(name, value))
 
     init {
-        read("localName")?.let { localName = protection.recover("localName", it).decodeToString() }
-        for (slot in 1..4) {
-            val name = "pin$slot"
-            val saved = read(name) ?: continue
-            val encoded = protection.recover(name, saved).decodeToString()
-            if (encoded.isEmpty()) continue
-            val contact = Contact.parse(encoded)
-            endpoint.pin(slot, contact, null) {}
-            read("name$slot")?.let {
-                val alias = protection.recover("name$slot", it).decodeToString()
-                if (alias.isNotEmpty()) names[slot] = alias
-            }
+        read("localName")?.let {
+            localName = it.decodeToString()
+            // Names set before signed cards existed start at revision 1.
+            endpoint.ownName = Names.clean(localName).orEmpty()
+            endpoint.ownRevision = read("profileRevision")?.decodeToString()?.toInt() ?: 1
         }
+        migrateSlots()
         for (index in 0 until SecureEndpoint.SENDERS) {
-            val name = "unsaved$index"
-            val data = protection.recover(name, read(name) ?: continue)
+            val data = read("unsaved$index") ?: continue
             if (data.isEmpty()) continue
-            val sender = Contact.fromDescriptor(data.copyOfRange(1, data.size))
-            if (!endpoint.pinned(sender.id)) endpoint.restore(index, Unsaved(sender, data[0].toInt()))
+            val input = ByteBuffer.wrap(data)
+            val count = input.get().toInt()
+            val sender = Contact.fromDescriptor(ByteArray(Contact.DESCRIPTOR).also { input.get(it) })
+            // Records written before names were carried end after the descriptor.
+            val revision = if (input.hasRemaining()) input.int else 0
+            val name = ByteArray(input.remaining()).also { input.get(it) }.decodeToString()
+            if (sender.id !in endpoint.contacts) endpoint.restore(index, Unsaved(sender, count, name, revision))
         }
         endpoint.saveUnsaved = { index, value ->
-            val name = "unsaved$index"
-            val data = value?.let { byteArrayOf(it.count.toByte()) + it.contact.descriptor } ?: byteArrayOf()
-            write(name, protection.protect(name, data))
+            val data = value?.let {
+                val name = it.name.encodeToByteArray()
+                ByteBuffer.allocate(5 + Contact.DESCRIPTOR + name.size).put(it.count.toByte())
+                    .put(it.contact.descriptor).putInt(it.revision).put(name).array()
+            } ?: byteArrayOf()
+            write("unsaved$index", data)
         }
-    }
-
-    fun pin(slot: Int, candidate: Contact, replacing: Id?) {
-        endpoint.pin(slot, candidate, replacing) {
-            val name = "pin$slot"
-            write(name, protection.protect(name, candidate.qr.encodeToByteArray()))
-            if (replacing != null && replacing != candidate.id) {
-                write("name$slot", protection.protect("name$slot", byteArrayOf()))
+        endpoint.onAdmit = { opened ->
+            val person = book[opened.sender.id]
+            if (opened.unsaved || person == null || opened.revision <= person.revision) null else object : Admission {
+                override fun persist() = book.advertise(person.id, opened.name, opened.revision)
+                override fun committed() = Unit
             }
         }
-        if (replacing != null && replacing != candidate.id) names.remove(slot)
     }
 
-    fun ignore(sender: Id) = endpoint.forget(sender)
-
-    fun rename(slot: Int, alias: String) {
-        require(endpoint.contacts[slot] != null && alias.length in 1..40 && alias.none { it.isISOControl() })
-        val name = "name$slot"
-        write(name, protection.protect(name, alias.encodeToByteArray()))
-        names[slot] = alias
+    /**
+     * Builds up to 0.5.0 stored four numbered contact slots. Move them to identity records and empty
+     * the slots. The caller's transaction makes this all or nothing, and conversations are already
+     * keyed by identity.
+     */
+    private fun migrateSlots() {
+        for (slot in 1..4) {
+            val qr = read("pin$slot")?.decodeToString() ?: continue
+            if (qr.isEmpty()) continue
+            val contact = Contact.parse(qr)
+            val alias = read("name$slot")?.decodeToString().orEmpty()
+            if (book[contact.id] == null) {
+                book.adopt(Person(contact, alias = alias, fallback = if (alias.isEmpty()) "Contact $slot" else ""))
+            }
+            write("pin$slot", byteArrayOf())
+            write("name$slot", byteArrayOf())
+        }
     }
 
     fun renameSelf(alias: String) {
-        require(alias.length in 1..40 && alias.none { it.isISOControl() })
-        write("localName", protection.protect("localName", alias.encodeToByteArray()))
-        localName = alias
-    }
-
-    fun remove(slot: Int, expected: Id) {
-        endpoint.remove(slot, expected) {
-            val name = "pin$slot"
-            write(name, protection.protect(name, byteArrayOf()))
-            write("name$slot", protection.protect("name$slot", byteArrayOf()))
-        }
-        names.remove(slot)
+        val name = Names.clean(alias) ?: throw Refused("That name cannot be used")
+        if (name == localName) return
+        val revision = endpoint.ownRevision + 1
+        write("localName", name.encodeToByteArray())
+        write("profileRevision", revision.toString().encodeToByteArray())
+        localName = name
+        endpoint.ownName = name
+        endpoint.ownRevision = revision
+        signedCard = null
     }
 }
