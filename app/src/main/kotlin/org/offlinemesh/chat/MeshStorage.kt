@@ -26,6 +26,7 @@ internal object MeshStorage {
                         workspace.action()
                     } finally {
                         last.value = workspace.view(null)
+                        Notifier(context.applicationContext).reconcile(workspace.vault.inbox)
                     }
                 }
             }

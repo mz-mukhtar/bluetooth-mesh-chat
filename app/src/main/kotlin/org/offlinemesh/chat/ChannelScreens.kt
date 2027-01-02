@@ -1,5 +1,10 @@
 package org.offlinemesh.chat
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import android.Manifest
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -34,6 +39,7 @@ internal fun AddChannelScreen(ui: Ui) {
         scanning = it
         if (!it) warning = "Camera access is needed to scan a QR code"
     }
+    var busy by remember { mutableStateOf(false) }
     val found = remember(code) { PublicContent.fromCode(code)?.first }
     fun open(id: Id) = ui.nav.replace("channel/${stableItemKey(id)}")
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -59,7 +65,8 @@ internal fun AddChannelScreen(ui: Ui) {
             if (found.description.isNotEmpty()) Text(found.description)
             Text("Owner fingerprint", style = MaterialTheme.typography.labelMedium)
             Fingerprint(found.owner.id)
-            Button({ ui.actions.run({ joinChannel(code) }) { open(it) } }, Modifier.fillMaxWidth()) { Text("Join") }
+            Button({ busy = true; ui.actions.run({ joinChannel(code) }, ended = { busy = false }) { open(it) } },
+                Modifier.fillMaxWidth(), enabled = !busy) { Text("Join") }
         } else if (code.isNotBlank()) Text("Not a valid channel code", color = MaterialTheme.colorScheme.error)
         HorizontalDivider()
         SectionTitle("Create a channel")
@@ -71,14 +78,17 @@ internal fun AddChannelScreen(ui: Ui) {
             FilterChip(announcement, { announcement = true }, { Text("Announcements") })
             FilterChip(!announcement, { announcement = false }, { Text("Discussion") })
         }
-        Button({ ui.actions.run({ createChannel(name, about, announcement) }) { open(it) } },
-            Modifier.fillMaxWidth(), enabled = Names.clean(name) != null) { Text("Create public channel") }
+        Button({
+            busy = true
+            ui.actions.run({ createChannel(name, about, announcement) }, ended = { busy = false }) { open(it) }
+        }, Modifier.fillMaxWidth(), enabled = !busy && Names.clean(name) != null) { Text("Create public channel") }
     }
 }
 
 /** The first post of a visit, waiting for the user to confirm that it is public. */
 private class PendingPost(val text: String, val publish: () -> Unit, val cancel: () -> Unit)
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ChannelScreen(ui: Ui, id: Id) {
     val view = ui.view ?: return Text("Opening local identity…", Modifier.padding(20.dp))
@@ -90,11 +100,15 @@ internal fun ChannelScreen(ui: Ui, id: Id) {
     var warned by rememberSaveable(id) { mutableStateOf(false) }
     Column(Modifier.imePadding().fillMaxSize()) {
         Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-            Text("PUBLIC · anyone taking part can read this. Names are unverified.",
+            Text("PUBLIC · anyone taking part can read this. Names are unverified. Press and hold a post to block.",
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onErrorContainer)
         }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), reverseLayout = true,
+        val list = rememberLazyListState()
+        LaunchedEffect(entry.posts.lastOrNull()?.id) {
+            if (entry.posts.isNotEmpty() && list.firstVisibleItemIndex <= 1) list.animateScrollToItem(0)
+        }
+        LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(12.dp), reverseLayout = true,
             verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
             if (entry.posts.isEmpty()) item { Text("No posts yet") }
             items(entry.posts.asReversed(), key = { stableItemKey(it.id) }) { post ->
@@ -104,7 +118,9 @@ internal fun ChannelScreen(ui: Ui, id: Id) {
                     person?.saved == true -> person.display
                     else -> post.authorName.ifEmpty { "Unnamed" } + " · unverified " + Names.short(post.author)
                 }
-                Card(Modifier.fillMaxWidth().clickable(enabled = !post.outgoing) { blocking = post }) {
+                val press = if (post.outgoing) Modifier else Modifier.combinedClickable(
+                    onLongClickLabel = "Block this author", onLongClick = { blocking = post }, onClick = {})
+                Card(Modifier.fillMaxWidth().then(press)) {
                     Column(Modifier.padding(12.dp)) {
                         Text(author + if (post.author == descriptor.owner.id) " · owner" else "",
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
@@ -157,9 +173,10 @@ internal fun ChannelInfoScreen(ui: Ui, id: Id) {
         Text(descriptor.name, style = MaterialTheme.typography.headlineSmall)
         Text(channelSubtitle(channel))
         if (descriptor.description.isNotEmpty()) Text(descriptor.description)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.toggleable(channel.notify, role = Role.Switch) { on -> ui.actions.run({ notifyChannel(id, on) }) },
+            verticalAlignment = Alignment.CenterVertically) {
             Text("Notify me about new posts", Modifier.weight(1f))
-            Switch(channel.notify, { on -> ui.actions.run({ notifyChannel(id, on) }) })
+            Switch(channel.notify, null)
         }
         SectionTitle("Share this channel")
         QrImage(code, "Public channel QR code")
@@ -173,8 +190,10 @@ internal fun ChannelInfoScreen(ui: Ui, id: Id) {
             SectionTitle("Publishers · up to ${PublicContent.PUBLISHERS} besides you")
             for (person in view.contacts.filter { !it.blocked }) {
                 val allowed = person.id in descriptor.publishers
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(allowed, { on -> ui.actions.run({ setPublisher(id, person.id, on) }) })
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(allowed, role = Role.Checkbox) { on ->
+                    ui.actions.run({ setPublisher(id, person.id, on) })
+                }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Checkbox(allowed, null)
                     Text(person.display)
                 }
             }

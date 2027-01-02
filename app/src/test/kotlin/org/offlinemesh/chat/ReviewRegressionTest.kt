@@ -186,6 +186,61 @@ class ReviewRegressionTest {
         assertTrue("mine" in texts && "from a contact" in texts)
     }
 
+    @Test fun aReusedGroupMessageIdStillGivesEveryRowItsOwnKey() {
+        val net = Phones("A", "B", "C")
+        net.scan(0, 1); net.scan(0, 2); net.scan(1, 0); net.scan(2, 0)
+        val group = net[0].workspace.createGroup("Dorm", listOf(net[1].id, net[2].id))
+        net.run(0 to 1, 0 to 2, 1 to 2)
+        net[1].workspace.acceptGroup(group)
+        net[2].workspace.acceptGroup(group)
+        net.run(0 to 1, 0 to 2, 1 to 2)
+        val first = net[1].workspace.sendGroup(group, "the original")
+        net.run(0 to 1, 0 to 2, 1 to 2)
+        // C sends its own message under the ID B used.
+        val copy = GroupContent.Message(group, net[2].groups().single().group.revision, first, net.clock, "reused")
+        net[2].workspace.router.enqueueControl(net[0].id, copy.encode())
+        net.run(0 to 1, 0 to 2, 1 to 2)
+        val messages = net[0].groups().single().messages
+        assertEquals(2, messages.count { it.id == first })
+        assertEquals(messages.size, messages.map { it.key }.toSet().size)
+    }
+
+    @Test fun strangersAreMarkedAndMutedEntriesDoNotCountTowardsAlerts() {
+        val net = Phones("A", "B")
+        net.scan(1, 0)
+        val alerts = mutableListOf<Arrival>()
+        net[0].workspace.vault.inbox.onArrival = { alerts.add(it) }
+        net[1].workspace.renameSelf("Your Bank")
+        net[1].workspace.send(net[0].id, "hello")
+        net.run(0 to 1)
+        assertEquals("Message request · Your Bank (unverified)", alerts.single().title)
+
+        val channel = net[0].workspace.createChannel("Campus", "", false)
+        net[1].workspace.joinChannel(net.code(0, channel))
+        net[1].workspace.post(channel, "muted post")
+        repeat(3) { net.later(5_000); net.publicRound(1, 0) }
+        val inbox = net[0].workspace.vault.inbox
+        assertEquals("Your Bank (unverified): muted post", alerts.last().text)
+        assertEquals(0, inbox.count(Category.PUBLIC))
+        assertEquals(1, inbox.counts()[alerts.last().conversation])
+        net[0].restart()
+        assertEquals(0, net[0].workspace.vault.inbox.count(Category.PUBLIC))
+    }
+
+    @Test fun aStoppedMeshShowsNoGroupCopyAsSending() {
+        val net = Phones("A", "B")
+        net.scan(0, 1); net.scan(1, 0)
+        val group = net[0].workspace.createGroup("Dorm", listOf(net[1].id))
+        net.run(0 to 1)
+        net[1].workspace.acceptGroup(group)
+        net.run(0 to 1)
+        net[0].workspace.sendGroup(group, "on the way")
+        net[0].workspace.router.next(listOf(neighbor(net[1])))
+        val live = net[0].workspace.view(setOf(net[1].id), net[0].workspace.router.activeTransfers)
+        assertEquals("Sending to 1", live.groups.single().messages.single().status)
+        assertEquals("Queued for 1", stoppedView(live).groups.single().messages.single().status)
+    }
+
     @Test fun anAnswerFromBeforeRemovalDoesNotRejoinAMember() {
         val net = Phones("A", "B")
         net.scan(0, 1); net.scan(1, 0)

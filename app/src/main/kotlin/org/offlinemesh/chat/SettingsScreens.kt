@@ -1,5 +1,7 @@
 package org.offlinemesh.chat
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -63,8 +65,8 @@ internal fun SettingsScreen(
             SettingsAction("Bluetooth mesh", status, "Mesh") { ui.nav.tab("Mesh") }
         }
         item {
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().toggleable(relayPreference, role = Role.Switch, onValueChange = setRelayPreference)
+                .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Relay for others", style = MaterialTheme.typography.bodyLarge)
                     Text(if (lab.mesh != null) "Current session: ${if (lab.mesh.relay) "on" else "off"} · changes apply after restart"
@@ -72,29 +74,32 @@ internal fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(relayPreference, setRelayPreference)
+                Switch(relayPreference, null)
             }
         }
         item {
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().toggleable(topology, role = Role.Switch) { topology = it; preferences.topology = it }.padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Share network reports", style = MaterialTheme.typography.bodyLarge)
-                    Text("Tells nearby sharing phones how many links you have, under a temporary alias. " +
-                        "No names, contacts or messages.", style = MaterialTheme.typography.bodySmall,
+                    Text("Tells nearby sharing phones, under a temporary alias, how many links you have, which " +
+                        "sharing phones you are linked to and whether you relay. Relaying phones pass it one step " +
+                        "further. A phone linked to you can tell it is yours. No names, contacts or messages.", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(topology, { topology = it; preferences.topology = it })
+                Switch(topology, null)
             }
         }
         item {
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().toggleable(carry, role = Role.Switch) { carry = it; preferences.carry = it }.padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Carry public channels", style = MaterialTheme.typography.bodyLarge)
                     Text("While relaying, also pass on public posts from channels you have not joined.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(carry, { carry = it; preferences.carry = it })
+                Switch(carry, null)
             }
         }
         item {
@@ -110,7 +115,13 @@ internal fun SettingsScreen(
         item { SettingsSection("PRIVACY & SECURITY") }
         item { SettingsAction("Verified contacts and requests", "Review, block and unblock identities", "Contacts") { ui.nav.tab("Contacts") } }
         item {
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val setPreviews = { on: Boolean ->
+                previews = on
+                preferences.previews = on
+                if (!on) Notifier(context.applicationContext).cancelMessages()
+            }
+            Row(Modifier.fillMaxWidth().toggleable(previews, role = Role.Switch, onValueChange = setPreviews)
+                .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Show message previews", style = MaterialTheme.typography.bodyLarge)
                     Text(if (previews) "Notifications include names and text · hidden on the lock screen if Android is set to hide private content"
@@ -118,11 +129,7 @@ internal fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(previews, {
-                    previews = it
-                    preferences.previews = it
-                    if (!it) Notifier(context.applicationContext).cancelMessages()
-                })
+                Switch(previews, null)
             }
         }
         item { SettingsAction("Notification sound and vibration", "Android settings for each message type", "Settings") {

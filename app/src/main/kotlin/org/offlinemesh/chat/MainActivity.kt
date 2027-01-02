@@ -45,7 +45,11 @@ class MainActivity : ComponentActivity() {
     private var access by mutableStateOf(LabAccess(emptyList(), null))
     private var storageError by mutableStateOf<String?>(null)
     private var requestedRoute by mutableStateOf<String?>(null)
-    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
+    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        refresh()
+        // Android shows no dialog after a lasting denial, so the button would otherwise do nothing.
+        if (result.any { !it.value && !shouldShowRequestPermissionRationale(it.key) }) openSettings()
+    }
     private val enableBluetooth = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
 
     override fun onCreate(savedInstanceState: Bundle?) {

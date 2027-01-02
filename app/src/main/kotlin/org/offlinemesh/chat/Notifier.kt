@@ -1,5 +1,6 @@
 package org.offlinemesh.chat
 
+import android.os.SystemClock
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -66,6 +67,10 @@ internal class Notifier(private val context: Context) {
             }
             setContentIntent(open(tag, if (preview) arrival.conversation else inbox.only(category)))
             setNumber(count)
+            val now = SystemClock.elapsedRealtime()
+            val recent = alerted[tag]?.let { now - it < QUIET } == true
+            setOnlyAlertOnce(recent)
+            if (!recent) alerted[tag] = now
             setVisibility(Notification.VISIBILITY_PRIVATE)
             setPublicVersion(hidden)
         }.build()
@@ -79,10 +84,25 @@ internal class Notifier(private val context: Context) {
         categories.filter { inbox.count(it) == 0 }.forEach { manager.cancel(it.channel, ID) }
     }
 
+    /** Remove alerts that no unread entry stands behind, after history is cleared or someone blocked. */
+    fun reconcile(inbox: Inbox) = runCatching {
+        val unread = inbox.counts().keys
+        for (shown in manager.activeNotifications.filter { it.id == ID }) {
+            val tag = shown.tag ?: continue
+            val category = Category.entries.firstOrNull { it.channel == tag }
+            val stale = if (category != null) inbox.count(category) == 0 else tag !in unread
+            if (stale) manager.cancel(tag, ID)
+        }
+    }
+
     /** Used when previews are switched off, so shown text does not linger. */
     fun cancelMessages() {
         manager.activeNotifications.filter { it.id == ID }.forEach { manager.cancel(it.tag, ID) }
     }
 
-    private companion object { const val ID = 2 }
+    private companion object {
+        const val ID = 2
+        const val QUIET = 20_000L
+        val alerted = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    }
 }

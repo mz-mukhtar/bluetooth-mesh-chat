@@ -145,6 +145,8 @@ internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) :
 
     fun distrust(id: Id) { trusted.remove(id) }
 
+    fun saved(id: Id) = id in trusted
+
     fun card() = IdentityCard.encode(self, ownRevision, ownName, sign)
 
     /** Signs public channel content, which carries its own domain separation. */
@@ -374,8 +376,9 @@ internal class Vault(
             val unread = change?.arrival?.let { inbox.arrival(opened.envelope, it) }
             return Admission.all(listOfNotNull(rename, change?.admission, unread))
         }
-        val title = if (opened.unsaved) opened.name.ifEmpty { "Contact ${Names.short(opened.sender.id)}" }
-            else checkNotNull(person).display
+        // Anyone can choose any name, so a stranger's is never shown as if it were a contact's.
+        val title = if (!opened.unsaved) checkNotNull(person).display
+            else "Message request · " + opened.name.ifEmpty { Names.short(opened.sender.id) } + " (unverified)"
         val unread = inbox.arrival(opened.envelope, Arrival(
             "chat/${stableItemKey(opened.sender.id)}",
             if (opened.unsaved) Category.REQUEST else Category.PRIVATE,

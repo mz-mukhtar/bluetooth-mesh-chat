@@ -55,6 +55,7 @@ internal class MeshSession(
     private val ready = mutableSetOf<PeerHandle>()
     private val greetings = mutableMapOf<PeerHandle, Hello>()
     private lateinit var workspace: Workspace
+    private val notifier = Notifier(context.applicationContext)
     private val vault get() = workspace.vault
     private val router get() = workspace.router
     private var refreshView = true
@@ -70,7 +71,6 @@ internal class MeshSession(
             MeshStorage.writer.withLock {
                 MeshDatabase(context.applicationContext, MeshStorage.DATABASE).use { db ->
                     workspace = Workspace(db, openVault(db), relay)
-                    val notifier = Notifier(context.applicationContext)
                     notifier.createChannels()
                     vault.inbox.onArrival = { notifier.arrived(it, preferences.previews, vault.inbox) }
                     sharing = TopologySharing { preferences.topology }
@@ -113,7 +113,9 @@ internal class MeshSession(
         view.value = null
     }
 
-    private fun submit(dropIncomingOnFull: Boolean = false, task: suspend MeshSession.() -> Unit): Boolean {
+    private fun submit(
+        dropIncomingOnFull: Boolean = false, refusable: Boolean = false, task: suspend MeshSession.() -> Unit,
+    ): Boolean {
         val accepted = queue.trySend(task).isSuccess
         if (!accepted && job.isActive) {
             if (dropIncomingOnFull) {
@@ -121,7 +123,7 @@ internal class MeshSession(
                 val last = lastIncomingDropNote.get()
                 if (now - last >= 60_000 && lastIncomingDropNote.compareAndSet(last, now))
                     LabConsole.note("Incoming mesh frames dropped · queue busy")
-            } else fatal("Mesh busy · restart to resume")
+            } else if (!refusable) fatal("Mesh busy · restart to resume")
         }
         return accepted
     }
@@ -130,9 +132,10 @@ internal class MeshSession(
     suspend fun <T> perform(action: Workspace.() -> T): T {
         val result = CompletableDeferred<T>()
         val closed = job.invokeOnCompletion { result.completeExceptionally(Refused("Mesh stopped")) }
-        val submitted = submit {
+        val submitted = submit(refusable = true) {
             try {
                 result.complete(workspace.action())
+                notifier.reconcile(vault.inbox)
                 show()
             } catch (e: Refused) {
                 result.completeExceptionally(e)
@@ -312,6 +315,7 @@ internal class MeshSession(
         view.value = workspace.view(peers.values.map { it.node }.toSet(), router.activeTransfers,
             facts.values.toList(), summary, recent,
             NetworkState(lost.values.toList(), sharing.topology.snapshot(now), sharing.ownAlias, now))
-        MeshStorage.last.value = view.value
+        // Stop can arrive while this snapshot is being built.
+        MeshStorage.last.value = if (job.isActive) view.value else view.value?.let(::stoppedView)
     }
 }

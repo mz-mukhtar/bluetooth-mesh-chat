@@ -17,7 +17,7 @@ internal data class Arrival(
 
 /** Persistent unread state. Entries are written in the transaction that stores their message. */
 internal class Inbox(private val records: Sealed) {
-    private class Unread(val conversation: String, val category: Category)
+    private class Unread(val conversation: String, val category: Category, val muted: Boolean)
 
     private val rows = linkedMapOf<String, Unread>()
     /** Called only after a new message is durably committed. */
@@ -25,30 +25,32 @@ internal class Inbox(private val records: Sealed) {
 
     init {
         for ((key, bytes) in records.all(KIND)) {
-            val (conversation, category) = bytes.decodeToString().split('\n')
-            rows[key] = Unread(conversation, Category.valueOf(category))
+            val parts = bytes.decodeToString().split('\n')
+            rows[key] = Unread(parts[0], Category.valueOf(parts[1]), parts.getOrNull(2) == "muted")
         }
     }
 
     fun counts(): Map<String, Int> = rows.values.groupingBy { it.conversation }.eachCount()
 
-    fun count(category: Category) = rows.values.count { it.category == category }
+    /** Unread entries an alert may speak for. Muted conversations show only in the app. */
+    fun count(category: Category) = rows.values.count { it.category == category && !it.muted }
 
     /** The single unread conversation of a category, if there is exactly one. */
     fun only(category: Category): String? =
-        rows.values.filter { it.category == category }.mapTo(HashSet()) { it.conversation }.singleOrNull()
+        rows.values.filter { it.category == category && !it.muted }.mapTo(HashSet()) { it.conversation }.singleOrNull()
 
     fun arrival(message: Id, arrival: Arrival): Admission {
         val key = stableItemKey(message)
         return object : Admission {
             override fun persist() {
-                records.put(KIND, key, "${arrival.conversation}\n${arrival.category.name}".encodeToByteArray())
+                val muted = if (arrival.muted) "\nmuted" else ""
+                records.put(KIND, key, "${arrival.conversation}\n${arrival.category.name}$muted".encodeToByteArray())
                 if (key !in rows && rows.size >= LIMIT) records.delete(KIND, rows.keys.first())
             }
 
             override fun committed() {
                 if (key !in rows && rows.size >= LIMIT) rows.remove(rows.keys.first())
-                rows[key] = Unread(arrival.conversation, arrival.category)
+                rows[key] = Unread(arrival.conversation, arrival.category, arrival.muted)
                 onArrival(arrival)
             }
         }

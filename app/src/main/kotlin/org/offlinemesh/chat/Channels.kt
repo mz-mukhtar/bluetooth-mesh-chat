@@ -331,10 +331,13 @@ internal class Bulletin(
     }
 
     /** Remove stored posts by an identity that was just blocked. */
-    fun purge(author: Id) {
-        items.values.map { it.second }.filter {
+    fun purge(author: Id): List<Channel> {
+        val theirs = items.values.map { it.second }.filter {
             (cache(it) as? PublicContent.Post)?.author?.id == author
-        }.forEach { drop(it.id) }
+        }
+        theirs.forEach { drop(it.id) }
+        val from = theirs.mapTo(HashSet()) { it.channel }
+        return channels.filter { it.id in from }
     }
 
     fun clearPosts() {
@@ -460,7 +463,8 @@ internal class Bulletin(
         saveItem(Stored(id, post.channel, frame.hops, minOf(expires, now + post.lifetime), now, frame.bytes))
         remember(id, expires + Limits.SKEW)
         if (mine != null) {
-            val author = post.name.ifEmpty { Names.short(post.author.id) }
+            val claimed = post.name.ifEmpty { Names.short(post.author.id) }
+            val author = if (endpoint.saved(post.author.id)) claimed else "$claimed (unverified)"
             val arrival = inbox.arrival(id, Arrival(mine.route, Category.PUBLIC, mine.descriptor.name,
                 "$author: ${post.text}", !mine.notify))
             arrival.persist()

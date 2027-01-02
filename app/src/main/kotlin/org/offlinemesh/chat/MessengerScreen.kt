@@ -1,5 +1,6 @@
 package org.offlinemesh.chat
 
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import android.content.Context
 import android.graphics.Color
 import androidx.activity.ComponentActivity
@@ -38,6 +39,7 @@ internal fun stableItemKey(id: Id): String = Base64.getUrlEncoder().withoutPaddi
 internal fun idFromKey(key: String): Id? = runCatching { Id(Base64.getUrlDecoder().decode(key)) }.getOrNull()
 
 private val TABS = listOf("Chats", "Contacts", "Mesh", "Settings")
+private val KEPT = listOf("chat", "group", "channel")
 
 /** A small back stack of "page" or "page/argument" strings that survives recreation. */
 internal class Nav(private val state: MutableState<String>) {
@@ -62,11 +64,15 @@ internal class Actions(
     private val mesh: MeshSession?,
     private val report: (String) -> Unit,
 ) {
-    fun <T> run(action: Workspace.() -> T, failed: (String) -> Unit = report, done: (T) -> Unit = {}) {
+    fun <T> run(
+        action: Workspace.() -> T, failed: (String) -> Unit = report, ended: () -> Unit = {},
+        done: (T) -> Unit = {},
+    ) {
         MeshStorage.scope.launch {
             runCatching { MeshStorage.perform(context, mesh, action) }.fold(done) { error ->
                 failed((error as? Refused)?.message ?: "Could not save that change")
             }
+            ended()
         }
     }
 }
@@ -98,6 +104,7 @@ internal fun MessengerScreen(
     var theme by rememberSaveable { mutableStateOf(uiSettings.theme) }
     var relayPreference by rememberSaveable { mutableStateOf(uiSettings.relay) }
     val snackbar = remember { SnackbarHostState() }
+    val saved = rememberSaveableStateHolder()
     val scope = rememberCoroutineScope()
     val actions = remember(context, lab.mesh) {
         Actions(context.applicationContext, lab.mesh) { scope.launch { snackbar.showSnackbar(it) } }
@@ -140,10 +147,10 @@ internal fun MessengerScreen(
             Box(Modifier.fillMaxSize().padding(inset).consumeWindowInsets(inset), contentAlignment = Alignment.TopCenter) {
                 Box(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
                     val id = idFromKey(nav.argument)
-                    when (nav.page) {
+                    val page: @Composable () -> Unit = { when (nav.page) {
                         "Chats" -> ChatsScreen(ui, controls) { controls.start(true, relayPreference) }
                         "Contacts" -> ContactsScreen(ui)
-                        "Mesh" -> MeshScreen(ui, controls)
+                        "Mesh" -> MeshScreen(ui, controls, relayPreference)
                         "Settings" -> SettingsScreen(ui, controls, theme ?: "system", { theme = it; uiSettings.theme = it },
                             relayPreference, { relayPreference = it; uiSettings.relay = it })
                         "chat" -> if (id != null) ConversationScreen(ui, id)
@@ -165,7 +172,11 @@ internal fun MessengerScreen(
                         "About" -> AboutScreen(ui)
                         "Notices" -> NoticesScreen()
                         else -> diagnostics()
-                    }
+                    } }
+                    // Forms start fresh each time; lists and conversations keep their place.
+                    if (nav.page in TABS || nav.page in KEPT) {
+                        saved.SaveableStateProvider(nav.route) { page() }
+                    } else page()
                 }
             }
         }

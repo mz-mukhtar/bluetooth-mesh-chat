@@ -1,5 +1,7 @@
 package org.offlinemesh.chat
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import android.Manifest
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -122,9 +124,11 @@ internal fun PersonScreen(ui: Ui, id: Id) {
                 Text("Save name")
             }
         }
-        if (person.saved) Row(verticalAlignment = Alignment.CenterVertically) {
+        if (person.saved) Row(Modifier.toggleable(person.muted, role = Role.Switch) { muted ->
+            ui.actions.run({ mute(id, muted) })
+        }, verticalAlignment = Alignment.CenterVertically) {
             Text("Mute notifications", Modifier.weight(1f))
-            Switch(person.muted, { muted -> ui.actions.run({ mute(id, muted) }) })
+            Switch(person.muted, null)
         }
         SectionTitle("Fingerprint")
         Fingerprint(id)

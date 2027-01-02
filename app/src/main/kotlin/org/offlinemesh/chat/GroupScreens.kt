@@ -1,5 +1,7 @@
 package org.offlinemesh.chat
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,6 +37,7 @@ internal fun NewGroupScreen(ui: Ui) {
     val view = ui.view ?: return Text("Opening local identity…", Modifier.padding(20.dp))
     var name by rememberSaveable { mutableStateOf("") }
     var chosen by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var busy by remember { mutableStateOf(false) }
     val contacts = view.contacts.filter { !it.blocked }
     val room = Capacity.GROUP_MEMBERS - 1
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -51,17 +54,21 @@ internal fun NewGroupScreen(ui: Ui) {
                 val key = stableItemKey(person.id)
                 val selected = key in chosen
                 fun toggle() { chosen = if (selected) chosen - key else if (chosen.size < room) chosen + key else chosen }
-                Row(Modifier.fillMaxWidth().clickable { toggle() }, verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(selected, { toggle() }, enabled = selected || chosen.size < room)
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                    selected, enabled = selected || chosen.size < room, role = Role.Checkbox) { toggle() },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Checkbox(selected, null, enabled = selected || chosen.size < room)
                     Text(person.display)
                 }
             }
         }
         Button({
-            ui.actions.run({ createGroup(name, chosen.mapNotNull(::idFromKey)) }) {
+            busy = true
+            ui.actions.run({ createGroup(name, chosen.mapNotNull(::idFromKey)) }, ended = { busy = false }) {
                 ui.nav.replace("group/${stableItemKey(it)}")
             }
-        }, Modifier.fillMaxWidth().padding(16.dp), enabled = Names.clean(name) != null && chosen.isNotEmpty()) {
+        }, Modifier.fillMaxWidth().padding(16.dp),
+            enabled = !busy && Names.clean(name) != null && chosen.isNotEmpty()) {
             Text("Create and invite ${chosen.size}")
         }
     }
@@ -74,7 +81,7 @@ internal fun GroupScreen(ui: Ui, id: Id) {
         ?: return Text("This group is no longer on this phone", Modifier.padding(20.dp))
     val group = entry.group
     val messages = entry.messages.map { item ->
-        ConversationItem(item.id, item.sender, item.text, item.created, item.outgoing, item.status, item.status,
+        ConversationItem(item.key, item.sender, item.text, item.created, item.outgoing, item.status, item.status,
             sender = if (item.outgoing) null else view.memberName(group, item.sender))
     }
     Column(Modifier.imePadding().fillMaxSize()) {
@@ -116,7 +123,7 @@ internal fun GroupScreen(ui: Ui, id: Id) {
 internal fun GroupMessageScreen(ui: Ui, group: Id, message: Id) {
     val view = ui.view ?: return
     val entry = view.groups.firstOrNull { it.group.id == group } ?: return
-    val item = entry.messages.firstOrNull { it.id == message } ?: return
+    val item = entry.messages.firstOrNull { it.key == message } ?: return
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(item.text, style = MaterialTheme.typography.bodyLarge)
@@ -164,9 +171,10 @@ internal fun GroupInfoScreen(ui: Ui, id: Id) {
             Button({ ui.actions.run({ renameGroup(id, name) }) },
                 enabled = Names.clean(name) != null && name.trim() != group.name) { Text("Rename") }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.toggleable(group.muted, role = Role.Switch) { muted -> ui.actions.run({ muteGroup(id, muted) }) },
+            verticalAlignment = Alignment.CenterVertically) {
             Text("Mute notifications", Modifier.weight(1f))
-            Switch(group.muted, { muted -> ui.actions.run({ muteGroup(id, muted) }) })
+            Switch(group.muted, null)
         }
         SectionTitle("Members · ${group.members.size} of ${Capacity.GROUP_MEMBERS}")
         for (member in group.members) {

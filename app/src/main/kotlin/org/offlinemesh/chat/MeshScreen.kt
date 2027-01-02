@@ -81,7 +81,7 @@ private fun NetworkMap(graph: Graph, selected: String?, active: Boolean, select:
 }
 
 @Composable
-internal fun MeshScreen(ui: Ui, controls: MeshControls) {
+internal fun MeshScreen(ui: Ui, controls: MeshControls, relayPreference: Boolean) {
     val view = ui.view
     val lab = ui.lab
     val running = lab.mesh != null
@@ -106,7 +106,8 @@ internal fun MeshScreen(ui: Ui, controls: MeshControls) {
             }, style = MaterialTheme.typography.titleLarge)
             Text("${view?.pending ?: 0} of my messages pending · ${network.relayStored} held for others · " +
                 "${network.forwarded} relay hand-offs this session", style = MaterialTheme.typography.bodyMedium)
-            if (running) Text("This phone appears to others as ${linkTag(view!!.self.id)}",
+            val self = view?.self?.id
+            if (running && self != null) Text("This phone appears to others as ${linkTag(self)}",
                 style = MaterialTheme.typography.bodySmall)
         }
         items(graph.nodes, key = { it.key }) { node ->
@@ -144,8 +145,10 @@ internal fun MeshScreen(ui: Ui, controls: MeshControls) {
                     Button(controls.requestAccess) { Text("Resolve access") }
                 }
                 else -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button({ controls.start(true, false) }) { Text("Start mesh") }
-                    OutlinedButton({ controls.start(true, true) }) { Text("Start with relay") }
+                    Button({ controls.start(true, relayPreference) }) {
+                        Text(if (relayPreference) "Start mesh with relay" else "Start mesh")
+                    }
+                    if (!relayPreference) OutlinedButton({ controls.start(true, true) }) { Text("Start with relay") }
                 }
             }
         }

@@ -32,7 +32,10 @@ internal data class CopyState(val to: Id, val envelope: Id, val state: String)
 internal data class GroupItem(
     val id: Id, val sender: Id, val created: Long, val text: String, val outgoing: Boolean,
     val status: String, val copies: List<CopyState>,
-)
+) {
+    /** Unique on this phone. Two members can choose the same message ID. */
+    val key: Id get() = Id(Id.digest(sender.bytes() + id.bytes()).bytes().copyOf(16))
+}
 
 internal data class GroupView(val group: Group, val messages: List<GroupItem>)
 
@@ -146,6 +149,12 @@ internal fun stoppedView(view: MeshView): MeshView = view.copy(
         })
     },
     neighbors = 0, summary = "Mesh stopped", recent = emptyList(), links = emptyList(), network = NetworkState(),
+    groups = view.groups.map { entry ->
+        entry.copy(messages = entry.messages.map { item ->
+            val copies = item.copies.map { if (it.state == "Sending") it.copy(state = "Queued") else it }
+            if (copies == item.copies) item else item.copy(copies = copies, status = groupStatus(copies.map { it.state }))
+        })
+    },
 )
 
 internal fun conversationRows(live: List<Entry>, archived: List<Entry>): List<Entry> {
@@ -418,7 +427,7 @@ internal class Workspace(
             request?.name ?: author?.name.orEmpty())
         // An unsaved sender's messages go with them. A saved contact's history stays.
         if (book[id]?.saved != true) router.clearLocalHistoryFor(id)
-        vault.bulletin.purge(id)
+        vault.bulletin.purge(id).forEach { vault.inbox.markRead(it.route) }
         vault.inbox.markRead("chat/${stableItemKey(id)}")
     }
 
