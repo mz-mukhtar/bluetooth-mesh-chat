@@ -94,3 +94,10 @@ under T03–T08 before owner gate review.
 - Anyone with a recipient's public QR can create sender keys and fill the bounded eight request slots. Ignore hides old history but does not block future attempts; changing identity can evade per-sender limits. Control and transfer budgets bound honest-node work, but nearby hostile traffic and battery impact require measurement.
 - Phone UI and direct delivery evidence must not be generalized to multi-hop, locked-screen, Doze, large-font accessibility or diverse OEM reliability. All earlier acceptance gates remain pending.
 - Incoming frame bursts are dropped when the 64-task actor queue is full instead of stopping the mesh. Transport-level load and battery behavior against hostile nearby traffic remain unmeasured. An unauthenticated HELLO can still occupy a claimed routing ID and delay a legitimate connection; no false authenticated receipt is implied.
+
+## 0.6.0-alpha public channel residual risks
+
+- Public posts carry the author's identity key and card name to every phone that receives them and cannot be recalled. New identities get past per-author limits and blocking; only the global item limit and storage caps hold.
+- A hostile neighbor can fill a joined discussion channel's 64-post history with new identities at up to 30 items per minute. Announcement channels are not affected.
+- Offers reveal channel IDs of stored items to direct neighbors. Repeated offers add a small idle traffic load; battery effect is not measured.
+- A phone that has not received a new publisher list keeps accepting posts from a removed publisher.

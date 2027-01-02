@@ -136,6 +136,16 @@ sealed interface MeshFrame {
     data class Reject(val id: Id) : MeshFrame
     /** An opt-in topology report. Never routed or stored as a message. */
     class Report(val bytes: ByteArray) : MeshFrame
+
+    // Public channel items. Signed and readable by anyone; never part of private routing.
+    data class PublicOffer(val item: Id, val channel: Id) : MeshFrame
+    data class PublicRequest(val item: Id) : MeshFrame
+    class PublicItem(val hops: Int, val bytes: ByteArray) : MeshFrame
+
+    companion object {
+        const val PUBLIC_BYTES = 1400
+        const val PUBLIC_LINKS = 4
+    }
 }
 
 object MeshWire {
@@ -149,6 +159,9 @@ object MeshWire {
             is MeshFrame.Commit -> b.put(5).put(frame.id.bytes()).put(frame.digest.bytes())
             is MeshFrame.Reject -> b.put(6).put(frame.id.bytes())
             is MeshFrame.Report -> b.put(7).put(frame.bytes)
+            is MeshFrame.PublicOffer -> b.put(8).put(frame.item.bytes()).put(frame.channel.bytes())
+            is MeshFrame.PublicRequest -> b.put(9).put(frame.item.bytes())
+            is MeshFrame.PublicItem -> b.put(10).put(frame.hops.toByte()).put(frame.bytes)
         }
         return b.array().copyOf(b.position())
     }
@@ -173,6 +186,13 @@ object MeshWire {
             7 -> {
                 require(b.remaining() in 1..Topology.MAX_BYTES)
                 MeshFrame.Report(ByteArray(b.remaining()).also { b.get(it) })
+            }
+            8 -> MeshFrame.PublicOffer(b.readId(16), b.readId(16))
+            9 -> MeshFrame.PublicRequest(b.readId(16))
+            10 -> {
+                val hops = b.get().toInt()
+                require(hops in 1..MeshFrame.PUBLIC_LINKS && b.remaining() in 1..MeshFrame.PUBLIC_BYTES)
+                MeshFrame.PublicItem(hops, ByteArray(b.remaining()).also { b.get(it) })
             }
             else -> error("Unknown mesh frame")
         }

@@ -30,6 +30,7 @@ internal fun SettingsScreen(
     val preferences = remember(context) { UiPreferences(context) }
     var previews by remember { mutableStateOf(preferences.previews) }
     var topology by remember { mutableStateOf(preferences.topology) }
+    var carry by remember { mutableStateOf(preferences.carry) }
     LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -83,6 +84,17 @@ internal fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(topology, { topology = it; preferences.topology = it })
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Carry public channels", style = MaterialTheme.typography.bodyLarge)
+                    Text("While relaying, also pass on public posts from channels you have not joined.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(carry, { carry = it; preferences.carry = it })
             }
         }
         item {

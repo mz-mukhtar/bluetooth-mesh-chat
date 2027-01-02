@@ -168,7 +168,7 @@ class Router(
     /** Only call after the link's mesh greeting. Transport write callbacks never enter this method. */
     fun receive(peer: Id, frame: MeshFrame): MeshFrame? = when (frame) {
         is Hello -> null
-        is Report -> null
+        is Report, is PublicOffer, is PublicRequest, is PublicItem -> null
         is Offer -> {
             if (!allowControl(peer)) null else {
                 val known = rows[frame.id]
@@ -294,6 +294,9 @@ class Router(
     }
 
     fun disconnected(peer: Id) { flights.remove(peer) }
+
+    /** Whether a private exchange is waiting on this link. */
+    fun busy(peer: Id) = peer in flights
 
     /** Reserve one attempt durably before handing any bytes to the adapter. */
     fun next(neighbors: List<Neighbor>, paused: Set<Id> = emptySet()): Send? {

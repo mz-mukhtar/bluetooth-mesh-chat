@@ -202,3 +202,7 @@ A sharing phone sends at most one report per 30 s. A receiver requires a timesta
 ## 0.6.0-alpha structured content (D46)
 
 Plaintext flag `0x40` marks a structured body of at most 1792 bytes inside an ordinary text envelope, so relays handle it like any text and the recipient returns the usual receipt. Formats and acceptance rules are in [the group design](GROUP_DESIGN.md). Each recipient has its own envelope. A body is refused, and retried by its sender, when the recipient's current group state does not permit it.
+
+## 0.6.0-alpha public channel frames (D47)
+
+Frame 8 is a public offer (item ID 16, channel ID 16), frame 9 a request (item ID 16) and frame 10 an item: links traversed u8 (1 to 4), then at most 1400 signed bytes. They are sent only on greeted secure links, are never stored in the routing journal, receive no commit or receipt and consume no private retry budget. A sender answers each offered item once per connection and repeats an unrequested offer no sooner than 60 seconds later. Item formats, signature context and limits are in [public channels](PUBLIC_CHANNELS.md).

@@ -147,6 +147,9 @@ internal class SecureEndpoint(decryption: KeysetHandle, signing: KeysetHandle) :
 
     fun card() = IdentityCard.encode(self, ownRevision, ownName, sign)
 
+    /** Signs public channel content, which carries its own domain separation. */
+    fun signPublic(data: ByteArray): ByteArray = sign.sign(data)
+
     private fun recipient(id: Id) = trusted[id] ?: member(id)
 
     override fun pinned(destination: Id) = destination !in blocked && recipient(destination) != null
@@ -297,6 +300,7 @@ internal class Vault(
     val book = ContactBook(records, endpoint)
     val inbox = Inbox(records)
     val groups = GroupBook(records, endpoint.self)
+    val bulletin = Bulletin(records, endpoint, inbox)
 
     private var signedCard: String? = null
     /** This identity's public card. Signed once per name revision. */

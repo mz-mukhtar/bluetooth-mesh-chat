@@ -155,3 +155,10 @@ Organizer check: run `python3 scripts/check_repository.py`. This verifies file p
 - Owner-approved scope: D41 and D42, requirements R21–R25, tests T48–T68. Branch `sprint-0.6` from `185ffcf`.
 - Baseline before changes: `./gradlew :mesh-core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` passed with 118 tests, 0 failures, 0 skipped, lint 0 errors and 7 warnings.
 - No device was attached. All physical gates remain pending.
+
+## 0.6.0-alpha Milestones A–E, 2027-01-02
+
+- Committed checkpoints on `sprint-0.6`: A contacts `16970af`, B notifications `bbc484b`, C observability `2b951f7`, D private groups `9dccf1d`, E public channels (the commit that adds this entry).
+- Milestone E (D47, R25): public channels as designed in [public channels](PUBLIC_CHANNELS.md). Reading the uncommitted code before testing found four defects, all corrected: a late joiner on an open link never received earlier posts; the first-post confirmation left an error on screen; names were capped at 64 bytes instead of 128; a post's unread entry was not committed with the post.
+- Automated: `./gradlew :mesh-core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` with SDK `~/Android/Sdk` passed 175 tests, 0 failures, 0 skipped; lint 0 errors, 7 warnings. `python3 scripts/check_repository.py` passed. Host coverage for T65–T67; the screens and Bluetooth path were not exercised.
+- Not run: T68 and all other phone tests. No independent review of A–E. Next: Milestone F. No gate accepted.

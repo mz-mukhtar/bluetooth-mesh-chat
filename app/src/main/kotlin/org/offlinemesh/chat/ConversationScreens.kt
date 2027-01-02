@@ -111,7 +111,14 @@ internal fun ChatsScreen(ui: Ui, controls: MeshControls, start: () -> Unit) {
                     else -> "Not in your contacts"
                 }, "Private")
             }
-            requests + (private + groups).sortedByDescending { it.created ?: Long.MAX_VALUE }
+            val channels = view.channels.map { entry ->
+                val channel = entry.channel
+                val last = entry.posts.lastOrNull()
+                Thread(channel.route, channel.id, channel.descriptor.name,
+                    last?.text ?: channel.descriptor.description.ifEmpty { "No posts yet" }, last?.created,
+                    channelSubtitle(channel), "Public")
+            }
+            requests + (private + groups + channels).sortedByDescending { it.created ?: Long.MAX_VALUE }
         }
     }
     var filter by rememberSaveable { mutableStateOf("All") }
@@ -120,7 +127,8 @@ internal fun ChatsScreen(ui: Ui, controls: MeshControls, start: () -> Unit) {
     }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            if (view != null && view.contacts.isEmpty() && view.messages.isEmpty() && view.groups.isEmpty()) {
+            if (view != null && view.contacts.isEmpty() && view.messages.isEmpty() && view.groups.isEmpty() &&
+                view.channels.isEmpty()) {
                 Text("Offline Bluetooth messaging", style = MaterialTheme.typography.titleLarge)
                 Text("Add someone by scanning their QR code, then start the mesh. No internet or SIM is used.")
             }
@@ -130,12 +138,13 @@ internal fun ChatsScreen(ui: Ui, controls: MeshControls, start: () -> Unit) {
             OutlinedTextField(query, { query = it.take(40) }, Modifier.fillMaxWidth(),
                 label = { Text("Search chats") }, singleLine = true)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (option in listOf("All", "Private", "Groups")) {
+                for (option in listOf("All", "Private", "Groups", "Public")) {
                     FilterChip(filter == option, { filter = option }, { Text(option) })
                 }
             }
             when (filter) {
                 "Groups" -> TextButton({ ui.nav.push("newgroup") }) { Text("New group") }
+                "Public" -> TextButton({ ui.nav.push("addchannel") }) { Text("Join or create a public channel") }
                 else -> Row {
                     TextButton({ ui.nav.tab("Contacts") }) { Text("New conversation") }
                     TextButton({ ui.nav.push("newgroup") }) { Text("New group") }

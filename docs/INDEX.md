@@ -9,6 +9,8 @@
 | [ARCHITECTURE](ARCHITECTURE.md) | Component interfaces, data flow, lifecycle |
 | [MESH_PROTOCOL](MESH_PROTOCOL.md) | Proposed transport and forwarding contract |
 | [SECURITY_DESIGN](SECURITY_DESIGN.md) | Threat model, crypto selection and trust model |
+| [GROUP_DESIGN](GROUP_DESIGN.md) | Private group membership and delivery |
+| [PUBLIC_CHANNELS](PUBLIC_CHANNELS.md) | Public channel formats, limits and privacy |
 | [TEST_PLAN](TEST_PLAN.md) | Enumerated tests, phase gates, metrics |
 | [FIELD_TEST_GUIDE](FIELD_TEST_GUIDE.md) | Three-device, offline and campus procedure |
 | [LOCAL_SETUP](LOCAL_SETUP.md) | Git, Android, SDK and device setup |

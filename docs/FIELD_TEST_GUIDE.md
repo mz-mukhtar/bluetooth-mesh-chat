@@ -219,3 +219,15 @@ Not run. Use three consenting phones with the same 0.6.0-alpha APK (record its S
 For each step record: pass, fail or inconclusive; reference; times; screenshots of the three Mesh tabs and message info with names cropped. Then check alerts: lock C before one send and confirm the lock screen shows no name or text (T55).
 
 **Optional network reports.** Turn on Settings, Share network reports on all three. Within a minute A's map should show C as a dashed, reported node through B. Turn it off afterwards.
+
+## 0.6.0-alpha three-phone public channel check (T68)
+
+Not run. Use the T59 phones and build, and synthetic text only.
+
+1. On A, create an announcement channel from Chats, Public. On C, scan its code from the channel's Details screen. Do not join on B.
+2. **Direct.** With A and C linked, post from A and confirm the PUBLIC warning appears first. Expect the post on C, an unread count and no notification until C turns it on for the channel.
+3. **Carried.** Isolate A and C as in T59 step 3, with B relaying and **Carry public channels** off. Post from A, wait two minutes and expect nothing on C. Turn carrying on at B and expect the post within two minutes, marked with 2 reported links. B's Chats must show no channel.
+4. **Publisher rule.** C has no composer in the announcement channel. Repeat in a discussion channel and confirm both phones can post.
+5. **Join while connected.** With A and C linked, have A post before C joins a second channel. Join on C and expect the post within two minutes without restarting the mesh.
+
+Record pass, fail or inconclusive, times and screenshots with names cropped.

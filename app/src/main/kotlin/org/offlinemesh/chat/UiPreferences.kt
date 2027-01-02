@@ -19,6 +19,10 @@ internal class UiPreferences(context: Context) {
     var topology: Boolean
         get() = settings.getBoolean("topology", false)
         set(value) { settings.edit().putBoolean("topology", value).apply() }
+    /** Off by default: when on, a relaying phone also carries public channels it did not join. */
+    var carry: Boolean
+        get() = settings.getBoolean("carry", false)
+        set(value) { settings.edit().putBoolean("carry", value).apply() }
     var relay: Boolean
         get() = settings.getBoolean("relay", false)
         set(value) { settings.edit().putBoolean("relay", value).apply() }

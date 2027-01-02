@@ -16,6 +16,9 @@ internal object Capacity {
     const val GROUP_MEMBERS = 8
     const val GROUPS = 32
     const val GROUP_MESSAGES = 500
+    const val CHANNELS = 16
+    /** Posts kept per joined channel, and items carried for channels not joined. */
+    const val POSTS = 64
     const val NAME_CHARS = 40
     const val NAME_BYTES = 128
 }

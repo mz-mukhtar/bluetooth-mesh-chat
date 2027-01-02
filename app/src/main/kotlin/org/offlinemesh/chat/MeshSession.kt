@@ -48,6 +48,7 @@ internal class MeshSession(
     private val facts = mutableMapOf<PeerHandle, MeshLink>()
     private val readyFacts = mutableMapOf<PeerHandle, TransportEvent.PeerReady>()
     private val lost = linkedMapOf<Id, MeshLink>()
+    private val nextPublic = mutableMapOf<Id, Long>()
     private val preferences = UiPreferences(context)
     private lateinit var sharing: TopologySharing
     private val nextSend = mutableMapOf<Id, Long>()
@@ -73,6 +74,7 @@ internal class MeshSession(
                     notifier.createChannels()
                     vault.inbox.onArrival = { notifier.arrived(it, preferences.previews, vault.inbox) }
                     sharing = TopologySharing { preferences.topology }
+                    vault.bulletin.carry = { preferences.carry }
                     val recovered = router.entries.count { it.pending }
                     if (recovered > 0) LabConsole.note("Recovered $recovered queued envelopes")
                     while (isActive) {
@@ -82,6 +84,7 @@ internal class MeshSession(
                         if (expired > 0) LabConsole.note("Expired $expired queued envelopes")
                         workspace.flushGroups()
                         schedule()
+                        offerPublic()
                         shareTopology()
                         val present = SystemClock.elapsedRealtime()
                         if (refreshView || present - lastViewAt >= 30_000) {
@@ -163,6 +166,8 @@ internal class MeshSession(
                 peers.remove(event.peer)?.let {
                     router.disconnected(it.node)
                     sharing.topology.disconnected(it.node)
+                    vault.bulletin.disconnected(it.node)
+                    nextPublic.remove(it.node)
                     nextSend.remove(it.node)
                 }
             }
@@ -202,6 +207,15 @@ internal class MeshSession(
             if (forward != null) for (other in peers.keys.filter { it != handle }) offer(other, forward)
             return@submit
         }
+        if (frame is PublicOffer || frame is PublicRequest || frame is PublicItem) {
+            val reply = workspace.receivePublic(peer.node, frame)
+            // Best effort: public traffic never disconnects the private exchange on a busy link.
+            if (reply != null) {
+                val bytes = MeshWire.encode(reply)
+                withContext(Dispatchers.Main) { send(handle, bytes) }
+            }
+            return@submit
+        }
         val duplicate = frame is Transfer && router.hasSeen(frame.envelope.header.id)
         val reply = router.receive(peer.node, frame)
         if (frame is Transfer) {
@@ -234,6 +248,19 @@ internal class MeshSession(
         val report = sharing.due(facts.values.toList(), relay, System.currentTimeMillis(),
             SystemClock.elapsedRealtime()) ?: return
         for (handle in peers.keys.toList()) offer(handle, report)
+    }
+
+    /** Private exchanges go first. A link idle of them gets at most one public offer every 5 s. */
+    private suspend fun offerPublic() {
+        val now = SystemClock.elapsedRealtime()
+        vault.bulletin.expire(System.currentTimeMillis())
+        for ((handle, peer) in peers.entries.toList()) {
+            if ((nextPublic[peer.node] ?: 0) > now) continue
+            val offer = workspace.publicOffer(peer.node) ?: continue
+            nextPublic[peer.node] = now + 5_000
+            val bytes = MeshWire.encode(offer)
+            withContext(Dispatchers.Main) { send(handle, bytes) }
+        }
     }
 
     private suspend fun schedule() {

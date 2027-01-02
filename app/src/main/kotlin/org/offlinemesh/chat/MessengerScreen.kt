@@ -152,6 +152,9 @@ internal fun MessengerScreen(
                         "MyCard" -> MyCardScreen(ui)
                         "info" -> if (id != null) MessageInfoScreen(ui, id)
                         "newgroup" -> NewGroupScreen(ui)
+                        "addchannel" -> AddChannelScreen(ui)
+                        "channel" -> if (id != null) ChannelScreen(ui, id)
+                        "channelinfo" -> if (id != null) ChannelInfoScreen(ui, id)
                         "group" -> if (id != null) GroupScreen(ui, id)
                         "groupinfo" -> if (id != null) GroupInfoScreen(ui, id)
                         "ginfo" -> {
@@ -269,6 +272,15 @@ private fun header(ui: Ui): Header {
         "person" -> Header("Contact details")
         "info", "ginfo" -> Header("Message info")
         "newgroup" -> Header("New private group")
+        "addchannel" -> Header("Public channels")
+        "channelinfo" -> Header("Channel information")
+        "channel" -> {
+            val channel = ui.view?.channels?.firstOrNull { it.channel.id == id }?.channel
+            if (id == null || channel == null) Header("Channel")
+            else Header(channel.descriptor.name, channelSubtitle(channel), seed(id), colors.error, "Details") {
+                nav.push("channelinfo/${stableItemKey(id)}")
+            }
+        }
         "groupinfo" -> Header("Group information")
         "group" -> {
             val group = ui.view?.groups?.firstOrNull { it.group.id == id }?.group

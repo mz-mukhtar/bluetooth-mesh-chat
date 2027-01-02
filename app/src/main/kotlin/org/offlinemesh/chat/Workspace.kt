@@ -21,6 +21,7 @@ internal data class MeshView(
     val traces: Map<Id, Trace> = emptyMap(),
     val network: NetworkState = NetworkState(),
     val groups: List<GroupView> = emptyList(),
+    val channels: List<ChannelView> = emptyList(),
 ) {
     val contacts get() = people.filter { it.saved }.sortedBy { it.display.lowercase() }
     fun person(id: Id) = people.firstOrNull { it.id == id }
@@ -50,6 +51,13 @@ internal fun groupStatus(states: List<String>): String {
             (if (failed > 0) " · $failed failed or expired" else "")
     }
 }
+
+internal data class PostItem(
+    val id: Id, val author: Id, val authorName: String, val text: String, val created: Long,
+    val outgoing: Boolean, val links: Int,
+)
+
+internal data class ChannelView(val channel: Channel, val posts: List<PostItem>)
 
 /** Network observations of the running session. Empty while the mesh is stopped. */
 internal data class NetworkState(
@@ -168,13 +176,14 @@ internal object DevelopmentMessagePolicy {
 internal class Workspace(
     private val db: MeshDatabase,
     val vault: Vault,
-    relay: Boolean,
+    private val relay: Boolean,
     private val wall: () -> Long = System::currentTimeMillis,
     private val elapsed: () -> Long = SystemClock::elapsedRealtime,
 ) {
     val journal = SqlJournal(db, vault.protection)
     val router = Router(vault.endpoint, journal, relay)
     val traces = Traces(vault.records, wall)
+    val bulletin get() = vault.bulletin
     private val groups get() = vault.groups
     private val book get() = vault.book
     private val endpoint get() = vault.endpoint
@@ -259,6 +268,36 @@ internal class Workspace(
     fun deleteGroup(group: Id) = membership {
         delete(group)
         vault.inbox.markRead("group/${stableItemKey(group)}")
+    }
+
+    private fun channelViews(): List<ChannelView> = bulletin.channels.map { channel ->
+        ChannelView(channel, bulletin.posts(channel.id).map { (item, post) ->
+            PostItem(item.id, post.author.id, post.name, post.text, post.created,
+                post.author.id == endpoint.identity, item.links)
+        })
+    }
+
+    fun createChannel(name: String, description: String, announcement: Boolean): Id =
+        atomically { bulletin.create(name, description, announcement).id }
+    fun joinChannel(code: String): Id = atomically { bulletin.join(code).id }
+    fun leaveChannel(id: Id) = atomically {
+        bulletin.leave(id)
+        vault.inbox.markRead("channel/${stableItemKey(id)}")
+    }
+    fun notifyChannel(id: Id, enabled: Boolean) = bulletin.notify(id, enabled)
+    fun setPublisher(id: Id, publisher: Id, allowed: Boolean) =
+        atomically { bulletin.setPublisher(id, publisher, allowed, wall()) }
+    fun post(channel: Id, text: String) = atomically { bulletin.post(channel, text, endpoint.ownName, wall()) }
+
+    /** The next public item for a link, and nothing while a private exchange is waiting on it. */
+    fun publicOffer(link: Id) = if (router.busy(link)) null else bulletin.offer(link, wall())
+
+    /** A public frame from a direct link. A post and its unread entry commit together, then it alerts. */
+    fun receivePublic(link: Id, frame: MeshFrame): MeshFrame? {
+        var unread: Admission? = null
+        val reply = atomically { bulletin.receive(link, frame, relay, wall()) { unread = it } }
+        unread?.committed()
+        return reply
     }
 
     /** One logical message, one encrypted copy per joined recipient, stored for all or none. */
@@ -367,9 +406,15 @@ internal class Workspace(
 
     fun block(id: Id) = atomically {
         val request = endpoint.request(id)
+        // A public author may be neither a contact nor a requester.
+        val author = vault.bulletin.channels.firstNotNullOfOrNull { channel ->
+            vault.bulletin.posts(channel.id).firstOrNull { it.second.author.id == id }?.second
+        }
         // An unsaved sender's messages go with them. A saved contact's history stays.
         if (book[id]?.saved != true) router.clearLocalHistoryFor(id)
-        book.block(id, request?.contact, request?.name.orEmpty())
+        book.block(id, request?.contact ?: author?.author ?: groups.peer(id),
+            request?.name ?: author?.name.orEmpty())
+        vault.bulletin.purge(id)
         vault.inbox.markRead("chat/${stableItemKey(id)}")
     }
 
@@ -386,6 +431,7 @@ internal class Workspace(
         vault.inbox.clear()
         traces.clear()
         groups.clearMessages()
+        bulletin.clearPosts()
     }
 
     /** [connected] is null while the mesh is stopped. */
@@ -402,7 +448,7 @@ internal class Workspace(
             rows.count { it.box == Box.OUT && it.pending && it.envelope?.header?.kind == Kind.TEXT },
             vault.inbox.counts(), traces.all(),
             network.copy(forwarded = traces.forwarded, relayStored = rows.count { it.box == Box.RELAY }),
-            groupViews(active),
+            groupViews(active), channelViews(),
         )
     }
 }
