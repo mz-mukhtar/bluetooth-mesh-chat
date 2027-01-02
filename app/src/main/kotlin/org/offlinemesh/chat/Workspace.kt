@@ -18,6 +18,8 @@ internal data class MeshView(
     val unsaved: List<Unsaved> = emptyList(),
     val links: List<MeshLink> = emptyList(),
     val pending: Int = 0,
+    /** Unread messages by conversation route. */
+    val unread: Map<String, Int> = emptyMap(),
 ) {
     val contacts get() = people.filter { it.saved }.sortedBy { it.display.lowercase() }
     fun person(id: Id) = people.firstOrNull { it.id == id }
@@ -178,6 +180,8 @@ internal class Workspace(
     }
 
     fun rename(id: Id, alias: String) = book.rename(id, alias)
+    fun mute(id: Id, muted: Boolean) = book.mute(id, muted)
+    fun markRead(conversation: String) = vault.inbox.markRead(conversation)
     fun renameSelf(name: String) = atomically { vault.renameSelf(name) }
     fun remove(id: Id) = atomically { book.remove(id) }
 
@@ -186,6 +190,7 @@ internal class Workspace(
         // An unsaved sender's messages go with them. A saved contact's history stays.
         if (book[id]?.saved != true) router.clearLocalHistoryFor(id)
         book.block(id, request?.contact, request?.name.orEmpty())
+        vault.inbox.markRead("chat/${stableItemKey(id)}")
     }
 
     fun unblock(id: Id) = atomically { book.unblock(id) }
@@ -193,9 +198,13 @@ internal class Workspace(
     fun ignore(sender: Id) = atomically {
         router.clearLocalHistoryFor(sender)
         endpoint.forget(sender)
+        vault.inbox.markRead("chat/${stableItemKey(sender)}")
     }
 
-    fun clearHistory() = router.clearLocalHistory()
+    fun clearHistory() = atomically {
+        router.clearLocalHistory()
+        vault.inbox.clear()
+    }
 
     /** [connected] is null while the mesh is stopped. */
     fun view(
@@ -209,6 +218,7 @@ internal class Workspace(
             conversationItems(history, endpoint.identity, wall(), active, connected),
             links.size, summary, recent, endpoint.unsaved, links,
             rows.count { it.box == Box.OUT && it.pending && it.envelope?.header?.kind == Kind.TEXT },
+            vault.inbox.counts(),
         )
     }
 }

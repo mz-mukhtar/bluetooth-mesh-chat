@@ -275,6 +275,7 @@ internal class Vault(
     val protection = LocalProtection(key("storage", Suite.storage).primitive())
     val records = Sealed(store, protection)
     val book = ContactBook(records, endpoint)
+    val inbox = Inbox(records)
 
     private var signedCard: String? = null
     /** This identity's public card. Signed once per name revision. */
@@ -310,13 +311,7 @@ internal class Vault(
             } ?: byteArrayOf()
             write("unsaved$index", data)
         }
-        endpoint.onAdmit = { opened ->
-            val person = book[opened.sender.id]
-            if (opened.unsaved || person == null || opened.revision <= person.revision) null else object : Admission {
-                override fun persist() = book.advertise(person.id, opened.name, opened.revision)
-                override fun committed() = Unit
-            }
-        }
+        endpoint.onAdmit = ::admit
     }
 
     /**
@@ -336,6 +331,24 @@ internal class Vault(
             write("pin$slot", byteArrayOf())
             write("name$slot", byteArrayOf())
         }
+    }
+
+    /** Effects of a new text that commit with it: a newer advertised name and an unread entry. */
+    private fun admit(opened: Opening): Admission? {
+        val person = book[opened.sender.id]
+        val rename = if (opened.unsaved || person == null || opened.revision <= person.revision) null
+            else object : Admission {
+                override fun persist() = book.advertise(person.id, opened.name, opened.revision)
+                override fun committed() = Unit
+            }
+        val title = if (opened.unsaved) opened.name.ifEmpty { "Contact ${Names.short(opened.sender.id)}" }
+            else checkNotNull(person).display
+        val unread = inbox.arrival(opened.envelope, Arrival(
+            "chat/${stableItemKey(opened.sender.id)}",
+            if (opened.unsaved) Category.REQUEST else Category.PRIVATE,
+            title, opened.data.decodeToString(), person?.muted == true,
+        ))
+        return Admission.all(listOfNotNull(rename, unread))
     }
 
     fun renameSelf(alias: String) {

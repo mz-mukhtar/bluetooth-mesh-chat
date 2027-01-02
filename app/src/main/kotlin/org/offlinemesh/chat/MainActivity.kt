@@ -44,12 +44,15 @@ import org.offlinemesh.core.PeerHandle
 class MainActivity : ComponentActivity() {
     private var access by mutableStateOf(LabAccess(emptyList(), null))
     private var storageError by mutableStateOf<String?>(null)
+    private var requestedRoute by mutableStateOf<String?>(null)
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
     private val enableBluetooth = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // A recreated activity keeps its own screen instead of reopening the notification again.
+        if (savedInstanceState == null) requestedRoute = routeFrom(intent)
         refresh()
         lifecycleScope.launch {
             if (LabConsole.state.value.mesh == null) {
@@ -61,7 +64,8 @@ class MainActivity : ComponentActivity() {
             val state by LabConsole.state.collectAsState()
             run {
                 MessengerScreen(state, MeshControls(access, storageError, ::enableLab,
-                    { command(LabService.STOP) }, ::requestAccess, ::openSettings)) {
+                    { command(LabService.STOP) }, ::requestAccess, ::openSettings),
+                    requestedRoute, { requestedRoute = null }) {
                     LabScreen(state, access, ::enableLab, { command(LabService.STOP) },
                         ::requestAccess, ::openSettings,
                         { peer, kind -> command(LabService.SEND, peer, kind) },
@@ -70,6 +74,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        routeFrom(intent)?.let { requestedRoute = it }
     }
 
     override fun onResume() {

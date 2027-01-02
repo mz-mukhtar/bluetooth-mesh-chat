@@ -64,6 +64,10 @@ internal class MeshSession(
             MeshStorage.writer.withLock {
                 MeshDatabase(context.applicationContext, MeshStorage.DATABASE).use { db ->
                     workspace = Workspace(db, openVault(db), relay)
+                    val notifier = Notifier(context.applicationContext)
+                    val settings = UiPreferences(context)
+                    notifier.createChannels()
+                    vault.inbox.onArrival = { notifier.arrived(it, settings.previews, vault.inbox) }
                     val recovered = router.entries.count { it.pending }
                     if (recovered > 0) LabConsole.note("Recovered $recovered queued envelopes")
                     while (isActive) {

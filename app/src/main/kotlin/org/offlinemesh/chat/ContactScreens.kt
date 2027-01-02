@@ -122,6 +122,10 @@ internal fun PersonScreen(ui: Ui, id: Id) {
                 Text("Save name")
             }
         }
+        if (person.saved) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Mute notifications", Modifier.weight(1f))
+            Switch(person.muted, { muted -> ui.actions.run({ mute(id, muted) }) })
+        }
         SectionTitle("Fingerprint")
         Fingerprint(id)
         Text("Compare it with the one on their phone. A name alone proves nothing.",

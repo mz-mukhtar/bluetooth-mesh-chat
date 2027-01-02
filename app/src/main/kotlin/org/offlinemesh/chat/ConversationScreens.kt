@@ -73,7 +73,9 @@ internal fun MeshStatus(ui: Ui, controls: MeshControls, start: () -> Unit) {
     }
 }
 
-private class Thread(val id: Id, val name: String, val latest: ConversationItem?, val status: String?)
+private class Thread(val id: Id, val name: String, val latest: ConversationItem?, val status: String?) {
+    val route get() = "chat/${stableItemKey(id)}"
+}
 
 @Composable
 internal fun ChatsScreen(ui: Ui, controls: MeshControls, start: () -> Unit) {
@@ -115,7 +117,7 @@ internal fun ChatsScreen(ui: Ui, controls: MeshControls, start: () -> Unit) {
         if (shown.isEmpty()) item { Text("No conversations yet") }
         items(shown, key = { stableItemKey(it.id) }) { thread ->
             ChatRow(thread.name, seed(thread.id), thread.latest?.text ?: "New sender", thread.status,
-                thread.latest?.created) { ui.nav.chat(thread.id) }
+                thread.latest?.created, view?.unread?.get(thread.route) ?: 0) { ui.nav.chat(thread.id) }
         }
     }
 }

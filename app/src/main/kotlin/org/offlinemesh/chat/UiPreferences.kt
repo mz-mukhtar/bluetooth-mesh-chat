@@ -11,6 +11,10 @@ internal class UiPreferences(context: Context) {
             require(value in THEMES)
             settings.edit().putString("theme", value).apply()
         }
+    /** Off by default: notifications then carry no name or text. */
+    var previews: Boolean
+        get() = settings.getBoolean("previews", false)
+        set(value) { settings.edit().putBoolean("previews", value).apply() }
     var relay: Boolean
         get() = settings.getBoolean("relay", false)
         set(value) { settings.edit().putBoolean("relay", value).apply() }

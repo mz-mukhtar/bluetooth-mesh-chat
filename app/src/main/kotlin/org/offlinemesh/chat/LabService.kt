@@ -172,7 +172,7 @@ internal class LabService : Service(), LabPlatform {
 
     private fun notification(): Notification {
         val manager = getSystemService(NotificationManager::class.java)
-        val channel = NotificationChannel(LAB_CHANNEL, "Bluetooth lab activity", NotificationManager.IMPORTANCE_LOW)
+        val channel = NotificationChannel(LAB_CHANNEL, "Mesh service", NotificationManager.IMPORTANCE_LOW)
         channel.setShowBadge(false)
         manager.createNotificationChannel(channel)
         val open = PendingIntent.getActivity(
@@ -183,7 +183,7 @@ internal class LabService : Service(), LabPlatform {
         )
         return Notification.Builder(this, LAB_CHANNEL)
             .setSmallIcon(R.drawable.ic_mesh_notification)
-            .setContentTitle(if (secure) "Encrypted mesh test" else "Bluetooth lab active")
+            .setContentTitle(if (secure) "Mesh Chat is running" else "Bluetooth lab active")
             .setContentText(if (relay) "Relay enabled" else "Relay off")
             .setContentIntent(open)
             .setVisibility(Notification.VISIBILITY_PUBLIC)

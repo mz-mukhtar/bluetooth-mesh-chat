@@ -25,6 +25,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 import org.offlinemesh.core.Id
 import java.util.Base64
@@ -46,6 +49,8 @@ internal class Nav(private val state: MutableState<String>) {
     fun push(route: String) { if (route != this.route) state.value = (stack + route).takeLast(12).joinToString("\n") }
     fun replace(route: String) { state.value = (stack.dropLast(1) + route).joinToString("\n") }
     fun tab(name: String) { state.value = name }
+    /** Open a conversation from outside the app's own screens. */
+    fun open(route: String) { state.value = "Chats\n$route" }
     fun pop() { state.value = stack.dropLast(1).ifEmpty { listOf("Chats") }.joinToString("\n") }
     fun chat(id: Id) = push("chat/${stableItemKey(id)}")
     fun person(id: Id) = push("person/${stableItemKey(id)}")
@@ -80,7 +85,10 @@ internal class MeshControls(
 )
 
 @Composable
-internal fun MessengerScreen(lab: LabState, controls: MeshControls, diagnostics: @Composable () -> Unit) {
+internal fun MessengerScreen(
+    lab: LabState, controls: MeshControls, requested: String?, consumed: () -> Unit,
+    diagnostics: @Composable () -> Unit,
+) {
     val stored by MeshStorage.last.collectAsState()
     val active by lab.mesh?.view?.collectAsState() ?: remember { mutableStateOf(null) }
     val view = active ?: stored
@@ -95,6 +103,13 @@ internal fun MessengerScreen(lab: LabState, controls: MeshControls, diagnostics:
         Actions(context.applicationContext, lab.mesh) { scope.launch { snackbar.showSnackbar(it) } }
     }
     val ui = Ui(view, lab, actions, nav)
+    LaunchedEffect(requested) {
+        if (requested != null) {
+            nav.open(requested)
+            consumed()
+        }
+    }
+    MarkRead(ui)
     val dark = when (theme) {
         "dark" -> true
         "light" -> false
@@ -113,8 +128,11 @@ internal fun MessengerScreen(lab: LabState, controls: MeshControls, diagnostics:
             snackbarHost = { SnackbarHost(snackbar, Modifier.imePadding()) },
             bottomBar = {
                 if (nav.page in TABS) NavigationBar {
+                    val unread = view?.unread?.values?.sum() ?: 0
                     for (name in TABS) NavigationBarItem(selected = nav.page == name, onClick = { nav.tab(name) },
-                        icon = { TabIcon(name) }, label = { Text(name) })
+                        icon = {
+                            BadgedBox({ if (name == "Chats" && unread > 0) Badge { Text("$unread") } }) { TabIcon(name) }
+                        }, label = { Text(name) })
                 }
             },
         ) { inset ->
@@ -139,6 +157,33 @@ internal fun MessengerScreen(lab: LabState, controls: MeshControls, diagnostics:
                 }
             }
         }
+    }
+}
+
+/** While a conversation is on screen and resumed, it is read and does not notify. */
+@Composable
+private fun MarkRead(ui: Ui) {
+    val route = ui.nav.route
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var resumed by remember { mutableStateOf(false) }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { source, _ ->
+            resumed = source.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    DisposableEffect(route, resumed) {
+        Foreground.conversation = route.takeIf { resumed }
+        onDispose { Foreground.conversation = null }
+    }
+    val unread = ui.view?.unread?.get(route) ?: 0
+    LaunchedEffect(route, unread, resumed) {
+        if (resumed && unread > 0) ui.actions.run({
+            val categories = markRead(route)
+            Notifier(context.applicationContext).read(route, categories, vault.inbox)
+        })
     }
 }
 

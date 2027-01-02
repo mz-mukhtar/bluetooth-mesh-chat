@@ -26,6 +26,9 @@ internal fun SettingsScreen(
     val lab = ui.lab
     val access = controls.access
     var confirmClear by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val preferences = remember(context) { UiPreferences(context) }
+    var previews by remember { mutableStateOf(preferences.previews) }
     LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -82,7 +85,27 @@ internal fun SettingsScreen(
         }
         item { SettingsSection("PRIVACY & SECURITY") }
         item { SettingsAction("Verified contacts and requests", "Review, block and unblock identities", "Contacts") { ui.nav.tab("Contacts") } }
-        item { SettingsAction("Notification privacy", "Mesh activity only · no names or message text", "Settings", null) }
+        item {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Show message previews", style = MaterialTheme.typography.bodyLarge)
+                    Text(if (previews) "Notifications include names and text · hidden on the lock screen if Android is set to hide private content"
+                        else "Notifications say only that a message arrived",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(previews, {
+                    previews = it
+                    preferences.previews = it
+                    if (!it) Notifier(context.applicationContext).cancelMessages()
+                })
+            }
+        }
+        item { SettingsAction("Notification sound and vibration", "Android settings for each message type", "Settings") {
+            Notifier(context.applicationContext).createChannels()
+            runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+        } }
         item { SettingsAction("Clear local history", "Keeps keys, contacts, pending delivery and replay records", "Settings",
             { confirmClear = true }) }
         item { SettingsSection("APPEARANCE") }
